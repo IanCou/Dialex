@@ -1,13 +1,16 @@
-"use client"
+"use client";
 
-import { useState, useEffect, useCallback } from "react"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { AudioWaveform } from "@/components/audio-waveform"
-import { EmotionIndicator, PacingIndicator } from "@/components/emotion-indicator"
+import { useState, useEffect, useCallback } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AudioWaveform } from "@/components/audio-waveform";
+import {
+  EmotionIndicator,
+  PacingIndicator,
+} from "@/components/emotion-indicator";
 import {
   Mic,
   MicOff,
@@ -25,7 +28,7 @@ import {
   Sparkles,
   Hand,
   Eye,
-} from "lucide-react"
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,93 +43,104 @@ const topics = [
   "Social media does more harm than good to society",
   "Space exploration should be prioritized over solving Earth problems",
   "Cryptocurrencies should replace traditional currencies",
-]
+];
 
 const difficulties = [
   { value: "easy", label: "Easy", description: "Basic arguments, slower pace" },
-  { value: "medium", label: "Medium", description: "Balanced debate experience" },
-  { value: "hard", label: "Hard", description: "Complex arguments, interruptions" },
+  {
+    value: "medium",
+    label: "Medium",
+    description: "Balanced debate experience",
+  },
+  {
+    value: "hard",
+    label: "Hard",
+    description: "Complex arguments, interruptions",
+  },
   { value: "expert", label: "Expert", description: "Championship level AI" },
-]
+];
 
 interface TranscriptEntry {
-  id: number
-  speaker: "user" | "ai"
-  text: string
-  timestamp: number
+  id: number;
+  speaker: "user" | "ai";
+  text: string;
+  timestamp: number;
   feedback?: {
-    type: "good" | "suggestion" | "warning"
-    message: string
-  }
+    type: "good" | "suggestion" | "warning";
+    message: string;
+  };
 }
 
 export default function AIDebatePage() {
-  const [isDebating, setIsDebating] = useState(false)
-  const [isSpeaking, setIsSpeaking] = useState(false)
-  const [isPaused, setIsPaused] = useState(false)
-  const [difficulty, setDifficulty] = useState("medium")
-  const [currentTopic, setCurrentTopic] = useState(topics[0])
-  const [elapsedTime, setElapsedTime] = useState(0)
-  const [userSide, setUserSide] = useState<"for" | "against">("for")
-  
+  const [isDebating, setIsDebating] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [difficulty, setDifficulty] = useState("medium");
+  const [currentTopic, setCurrentTopic] = useState(topics[0]);
+  const [elapsedTime, setElapsedTime] = useState(0);
+  const [userSide, setUserSide] = useState<"for" | "against">("for");
+
   // Analysis states
-  const [wordsPerMinute, setWordsPerMinute] = useState(145)
+  const [wordsPerMinute, setWordsPerMinute] = useState(145);
   const [emotions, setEmotions] = useState([
     { name: "Confidence", value: 72, color: "oklch(0.7 0.18 160)" },
     { name: "Conviction", value: 65, color: "oklch(0.65 0.2 280)" },
     { name: "Calmness", value: 80, color: "oklch(0.7 0.2 200)" },
     { name: "Engagement", value: 58, color: "oklch(0.75 0.15 45)" },
-  ])
-  
-  const [gestureScore, setGestureScore] = useState(73)
-  const [eyeContact, setEyeContact] = useState(68)
+  ]);
+
+  const [gestureScore, setGestureScore] = useState(73);
+  const [eyeContact, setEyeContact] = useState(68);
   
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([
     {
       id: 1,
       speaker: "ai",
-      text: "Welcome to the debate. The topic is: \"Artificial Intelligence should be strictly regulated by governments.\" You are arguing FOR this motion. Please begin your opening statement.",
+      text: 'Welcome to the debate. The topic is: "Artificial Intelligence should be strictly regulated by governments." You are arguing FOR this motion. Please begin your opening statement.',
       timestamp: 0,
     },
-  ])
+  ]);
 
   // Simulate time passing
   useEffect(() => {
     if (isDebating && !isPaused) {
       const interval = setInterval(() => {
-        setElapsedTime((prev) => prev + 1)
-      }, 1000)
-      return () => clearInterval(interval)
+        setElapsedTime((prev) => prev + 1);
+      }, 1000);
+      return () => clearInterval(interval);
     }
-  }, [isDebating, isPaused])
+  }, [isDebating, isPaused]);
 
   // Simulate analysis updates
   useEffect(() => {
     if (isSpeaking) {
       const interval = setInterval(() => {
-        setWordsPerMinute(130 + Math.floor(Math.random() * 40))
+        setWordsPerMinute(130 + Math.floor(Math.random() * 40));
         setEmotions((prev) =>
           prev.map((e) => ({
             ...e,
-            value: Math.max(30, Math.min(95, e.value + (Math.random() - 0.5) * 10)),
-          }))
-        )
-        setGestureScore(60 + Math.floor(Math.random() * 30))
-        setEyeContact(55 + Math.floor(Math.random() * 35))
-      }, 2000)
-      return () => clearInterval(interval)
+            value: Math.max(
+              30,
+              Math.min(95, e.value + (Math.random() - 0.5) * 10),
+            ),
+          })),
+        );
+        setGestureScore(60 + Math.floor(Math.random() * 30));
+        setEyeContact(55 + Math.floor(Math.random() * 35));
+      }, 2000);
+      return () => clearInterval(interval);
     }
-  }, [isSpeaking])
+  }, [isSpeaking]);
 
   const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, "0")}`
-  }
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
 
   const handleStartDebate = useCallback(() => {
-    setIsDebating(true)
-    setElapsedTime(0)
+    setIsDebating(true);
+    setElapsedTime(0);
     setTranscript([
       {
         id: 1,
@@ -134,8 +148,8 @@ export default function AIDebatePage() {
         text: `Welcome to the debate. The topic is: "${currentTopic}". You are arguing ${userSide.toUpperCase()} this motion. Please begin your opening statement.`,
         timestamp: 0,
       },
-    ])
-  }, [currentTopic, userSide])
+    ]);
+  }, [currentTopic, userSide]);
 
   const handleToggleSpeaking = useCallback(() => {
     if (!isSpeaking) {
@@ -168,18 +182,18 @@ export default function AIDebatePage() {
             text: "An interesting opening. However, I would argue that strict government regulation could stifle innovation and put us at a competitive disadvantage. The private sector has historically been better at self-regulation in emerging technologies. How do you respond to concerns about government overreach?",
             timestamp: elapsedTime + 2,
           },
-        ])
-      }, 1500)
+        ]);
+      }, 1500);
     }
   }, [isSpeaking, elapsedTime])
 
   const handleReset = useCallback(() => {
-    setIsDebating(false)
-    setIsSpeaking(false)
-    setIsPaused(false)
-    setElapsedTime(0)
-    setTranscript([])
-  }, [])
+    setIsDebating(false);
+    setIsSpeaking(false);
+    setIsPaused(false);
+    setElapsedTime(0);
+    setTranscript([]);
+  }, []);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -187,13 +201,17 @@ export default function AIDebatePage() {
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold">AI Debate Arena</h1>
-          <p className="text-muted-foreground">Practice and improve with our adaptive AI</p>
+          <p className="text-muted-foreground">
+            Practice and improve with our adaptive AI
+          </p>
         </div>
         <div className="flex items-center gap-3">
           {isDebating && (
             <div className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2">
               <Clock className="size-4 text-muted-foreground" />
-              <span className="font-mono font-medium">{formatTime(elapsedTime)}</span>
+              <span className="font-mono font-medium">
+                {formatTime(elapsedTime)}
+              </span>
             </div>
           )}
           <DropdownMenu>
@@ -213,7 +231,9 @@ export default function AIDebatePage() {
                 >
                   <div>
                     <div className="font-medium">{d.label}</div>
-                    <div className="text-xs text-muted-foreground">{d.description}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {d.description}
+                    </div>
                   </div>
                 </DropdownMenuItem>
               ))}
@@ -241,7 +261,7 @@ export default function AIDebatePage() {
                       "rounded-lg border border-border p-4 text-left transition-colors",
                       currentTopic === topic
                         ? "border-accent bg-accent/10"
-                        : "hover:bg-secondary/50"
+                        : "hover:bg-secondary/50",
                     )}
                   >
                     <span className="text-sm">{topic}</span>
@@ -291,7 +311,9 @@ export default function AIDebatePage() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-muted-foreground">Current Topic</div>
+                    <div className="text-xs text-muted-foreground">
+                      Current Topic
+                    </div>
                     <div className="mt-1 font-medium">{currentTopic}</div>
                   </div>
                   <Badge
@@ -299,7 +321,7 @@ export default function AIDebatePage() {
                     className={cn(
                       userSide === "for"
                         ? "border-[oklch(0.7_0.18_160)] text-[oklch(0.7_0.18_160)]"
-                        : "border-destructive text-destructive"
+                        : "border-destructive text-destructive",
                     )}
                   >
                     {userSide === "for" ? "For" : "Against"}
@@ -315,18 +337,14 @@ export default function AIDebatePage() {
                   <AudioWaveform isActive={isSpeaking} />
                 </div>
                 <div className="flex items-center justify-center gap-4">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={handleReset}
-                  >
+                  <Button variant="outline" size="icon" onClick={handleReset}>
                     <RotateCcw className="size-5" />
                   </Button>
                   <Button
                     size="lg"
                     className={cn(
                       "size-16 rounded-full",
-                      isSpeaking && "bg-destructive hover:bg-destructive/90"
+                      isSpeaking && "bg-destructive hover:bg-destructive/90",
                     )}
                     onClick={handleToggleSpeaking}
                   >
@@ -379,7 +397,7 @@ export default function AIDebatePage() {
                         "rounded-lg p-4",
                         entry.speaker === "user"
                           ? "ml-4 bg-accent/10 border-l-2 border-accent"
-                          : "mr-4 bg-secondary/50 border-l-2 border-muted-foreground"
+                          : "mr-4 bg-secondary/50 border-l-2 border-muted-foreground",
                       )}
                     >
                       <div className="mb-2 flex items-center justify-between">
@@ -400,7 +418,7 @@ export default function AIDebatePage() {
                             entry.feedback.type === "suggestion" &&
                               "bg-accent/10 text-accent",
                             entry.feedback.type === "warning" &&
-                              "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]"
+                              "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]",
                           )}
                         >
                           <Sparkles className="size-4 shrink-0" />
@@ -436,18 +454,20 @@ export default function AIDebatePage() {
                       Visual
                     </TabsTrigger>
                   </TabsList>
-                  
+
                   <TabsContent value="voice" className="mt-4 space-y-6">
                     <PacingIndicator
                       wordsPerMinute={wordsPerMinute}
                       target={{ min: 130, max: 160 }}
                     />
                     <div className="space-y-1">
-                      <div className="text-sm font-medium">Emotional Analysis</div>
+                      <div className="text-sm font-medium">
+                        Emotional Analysis
+                      </div>
                       <EmotionIndicator emotions={emotions} />
                     </div>
                   </TabsContent>
-                  
+
                   <TabsContent value="visual" className="mt-4 space-y-4">
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-sm">
@@ -471,9 +491,14 @@ export default function AIDebatePage() {
                     </div>
                     <div className="rounded-lg border border-border bg-secondary/30 p-3">
                       <p className="text-xs text-muted-foreground">
-                        Enable camera for real-time gesture and expression analysis
+                        Enable camera for real-time gesture and expression
+                        analysis
                       </p>
-                      <Button size="sm" variant="outline" className="mt-2 w-full">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2 w-full"
+                      >
                         Enable Camera
                       </Button>
                     </div>
@@ -493,17 +518,26 @@ export default function AIDebatePage() {
               <CardContent className="space-y-3">
                 <div className="rounded-lg bg-secondary/50 p-3">
                   <p className="text-sm">
-                    <span className="font-medium text-accent">Try this:</span> Use the SEEC method (Statement, Explanation, Example, Conclusion) for stronger arguments.
+                    <span className="font-medium text-accent">Try this:</span>{" "}
+                    Use the SEEC method (Statement, Explanation, Example,
+                    Conclusion) for stronger arguments.
                   </p>
                 </div>
                 <div className="rounded-lg bg-secondary/50 p-3">
                   <p className="text-sm">
-                    <span className="font-medium text-[oklch(0.75_0.15_45)]">Watch out:</span> Your pace increases when making key points. Slow down for emphasis.
+                    <span className="font-medium text-[oklch(0.75_0.15_45)]">
+                      Watch out:
+                    </span>{" "}
+                    Your pace increases when making key points. Slow down for
+                    emphasis.
                   </p>
                 </div>
                 <div className="rounded-lg bg-secondary/50 p-3">
                   <p className="text-sm">
-                    <span className="font-medium text-[oklch(0.7_0.18_160)]">Well done:</span> Great use of rhetorical questions in your opening!
+                    <span className="font-medium text-[oklch(0.7_0.18_160)]">
+                      Well done:
+                    </span>{" "}
+                    Great use of rhetorical questions in your opening!
                   </p>
                 </div>
               </CardContent>
@@ -512,7 +546,11 @@ export default function AIDebatePage() {
             {/* Quick Actions */}
             <Card className="border-border bg-card">
               <CardContent className="p-4">
-                <Button variant="destructive" className="w-full" onClick={handleReset}>
+                <Button
+                  variant="destructive"
+                  className="w-full"
+                  onClick={handleReset}
+                >
                   End Debate
                 </Button>
               </CardContent>
@@ -521,5 +559,5 @@ export default function AIDebatePage() {
         </div>
       )}
     </div>
-  )
+  );
 }
