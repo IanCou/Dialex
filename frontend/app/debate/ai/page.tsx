@@ -1,14 +1,14 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { AudioWaveform } from "@/components/audio-waveform"
-import { EmotionIndicator, PacingIndicator } from "@/components/emotion-indicator"
 import { VideoFeed, VisualAnalysis } from "@/components/video-feed"
+import { AudioWaveform } from "@/components/audio-waveform"
 import {
   Mic,
   MicOff,
@@ -16,16 +16,13 @@ import {
   Pause,
   RotateCcw,
   Settings,
-  Brain,
   MessageSquare,
   AlertCircle,
   CheckCircle2,
   Clock,
-  Volume2,
   ChevronDown,
   Sparkles,
-  Hand,
-  Eye,
+  Flag,
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -69,7 +66,7 @@ export default function AIDebatePage() {
   const [currentTopic, setCurrentTopic] = useState(topics[0])
   const [elapsedTime, setElapsedTime] = useState(0)
   const [userSide, setUserSide] = useState<"for" | "against">("for")
-  
+
   // Analysis states
   const [wordsPerMinute, setWordsPerMinute] = useState(145)
   const [emotions, setEmotions] = useState([
@@ -78,16 +75,10 @@ export default function AIDebatePage() {
     { name: "Calmness", value: 80, color: "oklch(0.7 0.2 200)" },
     { name: "Engagement", value: 58, color: "oklch(0.75 0.15 45)" },
   ])
-  
-  const [visualAnalysis, setVisualAnalysis] = useState<VisualAnalysis>({
-    gestureScore: 73,
-    eyeContact: 68,
-    postureScore: 72,
-    expressionLabel: "Confident",
-    expressionConfidence: 0.91,
-  })
-  const [cameraActive, setCameraActive] = useState(false)
-  
+
+  // Silently accumulates visual scores during the debate (never shown until debate ends)
+  const liveVisualRef = useRef<VisualAnalysis | null>(null)
+
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([
     {
       id: 1,
@@ -124,8 +115,8 @@ export default function AIDebatePage() {
   }, [isSpeaking])
 
   const handleVisualAnalysis = useCallback((analysis: VisualAnalysis) => {
-    setVisualAnalysis(analysis)
-    setCameraActive(true)
+    // Accumulate silently — never display during the debate
+    liveVisualRef.current = analysis
   }, [])
 
   const formatTime = (seconds: number) => {
@@ -183,13 +174,23 @@ export default function AIDebatePage() {
     }
   }, [isSpeaking, elapsedTime])
 
+  const router = useRouter()
+
   const handleReset = useCallback(() => {
-    setIsDebating(false)
-    setIsSpeaking(false)
-    setIsPaused(false)
-    setElapsedTime(0)
-    setTranscript([])
-  }, [])
+    // Serialize all analytics to localStorage then navigate to results page
+    const results = {
+      topic: currentTopic,
+      side: userSide,
+      difficulty,
+      durationSeconds: elapsedTime,
+      wordsPerMinute,
+      emotions,
+      transcript,
+      visualAnalysis: liveVisualRef.current,
+    }
+    localStorage.setItem("dialex_debate_results", JSON.stringify(results))
+    router.push("/debate/ai/results")
+  }, [currentTopic, userSide, difficulty, elapsedTime, wordsPerMinute, emotions, transcript, router])
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -292,17 +293,18 @@ export default function AIDebatePage() {
       )}
 
       {/* Main Debate Interface */}
+
       {isDebating && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Main Content */}
-          <div className="space-y-6 lg:col-span-2">
+        <div className="grid gap-6 lg:grid-cols-2 lg:h-[calc(100vh-10rem)]">
+          {/* Left Column */}
+          <div className="flex flex-col gap-3 overflow-hidden h-full max-h-[calc(100vh-9rem)]">
             {/* Topic Banner */}
-            <Card className="border-border bg-card">
-              <CardContent className="p-4">
+            <Card className="border-border bg-card shrink-0">
+              <CardContent className="p-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs text-muted-foreground">Current Topic</div>
-                    <div className="mt-1 font-medium">{currentTopic}</div>
+                    <div className="mt-0.5 font-medium text-sm">{currentTopic}</div>
                   </div>
                   <Badge
                     variant="outline"
@@ -318,229 +320,122 @@ export default function AIDebatePage() {
               </CardContent>
             </Card>
 
+            {/* Video Feed */}
+            <Card className="border-border bg-card overflow-hidden flex-1 min-h-[150px]">
+              <CardContent className="p-0 h-full">
+                <div className="relative h-full w-full">
+                  <VideoFeed
+                    isActive={isDebating}
+                    onAnalysis={handleVisualAnalysis}
+                    className="absolute inset-0 size-full object-cover"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
             {/* Waveform & Controls */}
-            <Card className="border-border bg-card">
-              <CardContent className="p-6">
-                <div className="mb-6 h-24">
+            <Card className="border-border bg-card shrink-0">
+              <CardContent className="p-2 flex flex-col gap-2">
+                <div className="h-4">
                   <AudioWaveform isActive={isSpeaking} />
                 </div>
                 <div className="flex items-center justify-center gap-4">
                   <Button
                     variant="outline"
                     size="icon"
+                    className="size-10"
                     onClick={handleReset}
+                    title="End Debate"
                   >
-                    <RotateCcw className="size-5" />
+                    <RotateCcw className="size-4" />
                   </Button>
                   <Button
                     size="lg"
                     className={cn(
-                      "size-16 rounded-full",
+                      "size-14 rounded-full",
                       isSpeaking && "bg-destructive hover:bg-destructive/90"
                     )}
                     onClick={handleToggleSpeaking}
                   >
                     {isSpeaking ? (
-                      <MicOff className="size-6" />
+                      <MicOff className="size-5" />
                     ) : (
-                      <Mic className="size-6" />
+                      <Mic className="size-5" />
                     )}
                   </Button>
                   <Button
                     variant="outline"
                     size="icon"
+                    className="size-10"
                     onClick={() => setIsPaused(!isPaused)}
                   >
                     {isPaused ? (
-                      <Play className="size-5" />
+                      <Play className="size-4" />
                     ) : (
-                      <Pause className="size-5" />
+                      <Pause className="size-4" />
                     )}
                   </Button>
                 </div>
-                <p className="mt-4 text-center text-sm text-muted-foreground">
-                  {isSpeaking
-                    ? "Recording... Click to stop speaking"
-                    : "Click the microphone to start speaking"}
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* Transcript */}
-            <Card className="border-border bg-card">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2">
-                    <MessageSquare className="size-5" />
-                    Live Transcript
-                  </CardTitle>
-                  <Badge variant="outline" className="animate-pulse-live">
-                    <div className="mr-2 size-2 rounded-full bg-[oklch(0.7_0.18_160)]" />
-                    Live
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="max-h-96 space-y-4 overflow-y-auto">
-                  {transcript.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className={cn(
-                        "rounded-lg p-4",
-                        entry.speaker === "user"
-                          ? "ml-4 bg-accent/10 border-l-2 border-accent"
-                          : "mr-4 bg-secondary/50 border-l-2 border-muted-foreground"
-                      )}
-                    >
-                      <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-medium">
-                          {entry.speaker === "user" ? "You" : "AI Opponent"}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatTime(entry.timestamp)}
-                        </span>
-                      </div>
-                      <p className="text-sm leading-relaxed">{entry.text}</p>
-                      {entry.feedback && (
-                        <div
-                          className={cn(
-                            "mt-3 flex items-start gap-2 rounded-md p-2 text-xs",
-                            entry.feedback.type === "good" &&
-                              "bg-[oklch(0.7_0.18_160/0.1)] text-[oklch(0.7_0.18_160)]",
-                            entry.feedback.type === "suggestion" &&
-                              "bg-accent/10 text-accent",
-                            entry.feedback.type === "warning" &&
-                              "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]"
-                          )}
-                        >
-                          <Sparkles className="size-4 shrink-0" />
-                          <span>{entry.feedback.message}</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Analysis Sidebar */}
-          <div className="space-y-6">
-            {/* Real-time Analysis */}
-            <Card className="border-border bg-card">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Brain className="size-5" />
-                  Live Analysis
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Tabs defaultValue="voice">
-                  <TabsList className="w-full">
-                    <TabsTrigger value="voice" className="flex-1">
-                      <Volume2 className="mr-2 size-4" />
-                      Voice
-                    </TabsTrigger>
-                    <TabsTrigger value="visual" className="flex-1">
-                      <Eye className="mr-2 size-4" />
-                      Visual
-                    </TabsTrigger>
-                  </TabsList>
-                  
-                  <TabsContent value="voice" className="mt-4 space-y-6">
-                    <PacingIndicator
-                      wordsPerMinute={wordsPerMinute}
-                      target={{ min: 130, max: 160 }}
-                    />
-                    <div className="space-y-1">
-                      <div className="text-sm font-medium">Emotional Analysis</div>
-                      <EmotionIndicator emotions={emotions} />
-                    </div>
-                  </TabsContent>
-                  
-                  <TabsContent value="visual" className="mt-4 space-y-4">
-                    {/* Live video feed with AI overlay */}
-                    <VideoFeed
-                      isActive={isDebating}
-                      onAnalysis={handleVisualAnalysis}
-                    />
-
-                    {/* Scores driven by camera (or defaults when camera off) */}
-                    {cameraActive && (
-                      <>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Hand className="size-4" />
-                              Gesture Score
-                            </span>
-                            <span className="font-medium">{visualAnalysis.gestureScore}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.gestureScore} className="h-2" />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Eye className="size-4" />
-                              Eye Contact
-                            </span>
-                            <span className="font-medium">{visualAnalysis.eyeContact}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.eyeContact} className="h-2" />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Eye className="size-4" />
-                              Posture
-                            </span>
-                            <span className="font-medium">{visualAnalysis.postureScore}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.postureScore} className="h-2" />
-                        </div>
-                      </>
-                    )}
-                  </TabsContent>
-                </Tabs>
-              </CardContent>
-            </Card>
-
-            {/* AI Tips */}
-            <Card className="border-border bg-card">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Sparkles className="size-5 text-accent" />
-                  AI Tips
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="rounded-lg bg-secondary/50 p-3">
-                  <p className="text-sm">
-                    <span className="font-medium text-accent">Try this:</span> Use the SEEC method (Statement, Explanation, Example, Conclusion) for stronger arguments.
-                  </p>
-                </div>
-                <div className="rounded-lg bg-secondary/50 p-3">
-                  <p className="text-sm">
-                    <span className="font-medium text-[oklch(0.75_0.15_45)]">Watch out:</span> Your pace increases when making key points. Slow down for emphasis.
-                  </p>
-                </div>
-                <div className="rounded-lg bg-secondary/50 p-3">
-                  <p className="text-sm">
-                    <span className="font-medium text-[oklch(0.7_0.18_160)]">Well done:</span> Great use of rhetorical questions in your opening!
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Quick Actions */}
-            <Card className="border-border bg-card">
-              <CardContent className="p-4">
-                <Button variant="destructive" className="w-full" onClick={handleReset}>
+                <Button variant="destructive" className="w-full shrink-0 h-9" onClick={handleReset}>
+                  <Flag className="mr-2 size-4" />
                   End Debate
                 </Button>
               </CardContent>
             </Card>
           </div>
+
+          {/* Transcript Column */}
+          <Card className="border-border bg-card flex flex-col overflow-hidden h-full max-h-[calc(100vh-10rem)]">
+            <CardHeader className="py-4 shrink-0">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <MessageSquare className="size-5" />
+                  Live Transcript
+                </CardTitle>
+                <Badge variant="outline" className="animate-pulse-live">
+                  <div className="mr-2 size-2 rounded-full bg-[oklch(0.7_0.18_160)]" />
+                  Live
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="flex-1 overflow-y-auto p-4 pt-0 space-y-4">
+              {transcript.map((entry) => (
+                <div
+                  key={entry.id}
+                  className={cn(
+                    "rounded-lg p-3 sm:p-4",
+                    entry.speaker === "user"
+                      ? "ml-4 sm:ml-8 bg-accent/10 border-l-2 border-accent"
+                      : "mr-4 sm:mr-8 bg-secondary/50 border-l-2 border-muted-foreground"
+                  )}
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-medium">
+                      {entry.speaker === "user" ? "You" : "AI Opponent"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{formatTime(entry.timestamp)}</span>
+                  </div>
+                  <p className="text-sm leading-relaxed">{entry.text}</p>
+                  {entry.feedback && (
+                    <div
+                      className={cn(
+                        "mt-3 flex items-start gap-2 rounded-md p-2 text-xs",
+                        entry.feedback.type === "good" &&
+                        "bg-[oklch(0.7_0.18_160/0.1)] text-[oklch(0.7_0.18_160)]",
+                        entry.feedback.type === "suggestion" &&
+                        "bg-accent/10 text-accent",
+                        entry.feedback.type === "warning" &&
+                        "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]"
+                      )}
+                    >
+                      <Sparkles className="size-4 shrink-0" />
+                      <span>{entry.feedback.message}</span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>
