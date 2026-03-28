@@ -24,6 +24,8 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
   const streamRef = useRef<MediaStream | null>(null)
   const rafRef = useRef<number | null>(null)
   const analysisTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const socketRef = useRef<WebSocket | null>(null)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
 
   const [status, setStatus] = useState<"idle" | "requesting" | "streaming" | "error">("idle")
   const [errorMsg, setErrorMsg] = useState("")
@@ -65,7 +67,12 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
     setErrorMsg("")
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        video: { 
+          width: { ideal: 1280 }, 
+          height: { ideal: 720 }, 
+          facingMode: "user",
+          frameRate: { ideal: 5 } 
+        },
         audio: false,
       })
       streamRef.current = stream
@@ -73,6 +80,26 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
         videoRef.current.srcObject = stream
         await videoRef.current.play()
       }
+
+      // Initialize WebSocket connected to the /stream endpoint
+      const socket = new WebSocket('ws://localhost:8000/stream')
+      socketRef.current = socket
+
+      const mediaRecorder = new MediaRecorder(stream, {
+        mimeType: 'video/webm; codecs=vp8',
+      })
+      mediaRecorderRef.current = mediaRecorder
+
+      mediaRecorder.ondataavailable = async (event) => {
+        if (event.data.size > 0 && socket.readyState === WebSocket.OPEN) {
+          const buffer = await event.data.arrayBuffer()
+          socket.send(buffer)
+        }
+      }
+
+      // Start recording in intervals (e.g., every 200ms to send chunks rapidly alongside the 5fps rate)
+      mediaRecorder.start(200)
+
       setStatus("streaming")
     } catch (err: unknown) {
       const e = err as Error
@@ -89,6 +116,18 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
 
   // Stop webcam stream
   const stopStream = useCallback(() => {
+    if (mediaRecorderRef.current) {
+      if (mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop()
+      }
+      mediaRecorderRef.current = null
+    }
+    if (socketRef.current) {
+      if (socketRef.current.readyState === WebSocket.OPEN) {
+        socketRef.current.close()
+      }
+      socketRef.current = null
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop())
       streamRef.current = null
