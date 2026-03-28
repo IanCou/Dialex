@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -79,14 +80,8 @@ export default function AIDebatePage() {
     { name: "Engagement", value: 58, color: "oklch(0.75 0.15 45)" },
   ])
   
-  const [visualAnalysis, setVisualAnalysis] = useState<VisualAnalysis>({
-    gestureScore: 73,
-    eyeContact: 68,
-    postureScore: 72,
-    expressionLabel: "Confident",
-    expressionConfidence: 0.91,
-  })
-  const [cameraActive, setCameraActive] = useState(false)
+  // Silently accumulates visual scores during the debate (never shown until debate ends)
+  const liveVisualRef = useRef<VisualAnalysis | null>(null)
   
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([
     {
@@ -124,8 +119,8 @@ export default function AIDebatePage() {
   }, [isSpeaking])
 
   const handleVisualAnalysis = useCallback((analysis: VisualAnalysis) => {
-    setVisualAnalysis(analysis)
-    setCameraActive(true)
+    // Accumulate silently — never display during the debate
+    liveVisualRef.current = analysis
   }, [])
 
   const formatTime = (seconds: number) => {
@@ -183,13 +178,23 @@ export default function AIDebatePage() {
     }
   }, [isSpeaking, elapsedTime])
 
+  const router = useRouter()
+
   const handleReset = useCallback(() => {
-    setIsDebating(false)
-    setIsSpeaking(false)
-    setIsPaused(false)
-    setElapsedTime(0)
-    setTranscript([])
-  }, [])
+    // Serialize all analytics to localStorage then navigate to results page
+    const results = {
+      topic: currentTopic,
+      side: userSide,
+      difficulty,
+      durationSeconds: elapsedTime,
+      wordsPerMinute,
+      emotions,
+      transcript,
+      visualAnalysis: liveVisualRef.current,
+    }
+    localStorage.setItem("dialex_debate_results", JSON.stringify(results))
+    router.push("/debate/ai/results")
+  }, [currentTopic, userSide, difficulty, elapsedTime, wordsPerMinute, emotions, transcript, router])
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -292,6 +297,7 @@ export default function AIDebatePage() {
       )}
 
       {/* Main Debate Interface */}
+
       {isDebating && (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Main Content */}
@@ -459,47 +465,14 @@ export default function AIDebatePage() {
                   </TabsContent>
                   
                   <TabsContent value="visual" className="mt-4 space-y-4">
-                    {/* Live video feed with AI overlay */}
+                    {/* Clean video feed — no score overlays during debate */}
                     <VideoFeed
                       isActive={isDebating}
                       onAnalysis={handleVisualAnalysis}
                     />
-
-                    {/* Scores driven by camera (or defaults when camera off) */}
-                    {cameraActive && (
-                      <>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Hand className="size-4" />
-                              Gesture Score
-                            </span>
-                            <span className="font-medium">{visualAnalysis.gestureScore}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.gestureScore} className="h-2" />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Eye className="size-4" />
-                              Eye Contact
-                            </span>
-                            <span className="font-medium">{visualAnalysis.eyeContact}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.eyeContact} className="h-2" />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="flex items-center gap-2 text-muted-foreground">
-                              <Eye className="size-4" />
-                              Posture
-                            </span>
-                            <span className="font-medium">{visualAnalysis.postureScore}/100</span>
-                          </div>
-                          <Progress value={visualAnalysis.postureScore} className="h-2" />
-                        </div>
-                      </>
-                    )}
+                    <p className="text-center text-xs text-muted-foreground">
+                      Visual analysis scores will appear after the debate ends.
+                    </p>
                   </TabsContent>
                 </Tabs>
               </CardContent>
