@@ -50,6 +50,18 @@ class InterventionResponse(BaseModel):
     suggestion: Optional[str] = None
 
 
+class GenerateSpeechRequest(BaseModel):
+    transcript: List[TranscriptEntry]
+    topic: str
+    user_side: str  # "for" | "against"
+    round_name: str  # "opening" | "rebuttal" | "closing"
+    difficulty: str  # "easy" | "medium" | "hard" | "expert"
+
+
+class GenerateSpeechResponse(BaseModel):
+    text: str
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _get_client():
@@ -169,4 +181,65 @@ Return ONLY valid JSON, no markdown fences."""
         return InterventionResponse(alert=False)
     except Exception as exc:
         logger.error("Gemini intervention error: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+DIFFICULTY_INSTRUCTIONS = {
+    "easy": "Use simple vocabulary and straightforward arguments. Keep sentences short. Make 1-2 basic points. Speak at a beginner level.",
+    "medium": "Use moderate vocabulary and solid arguments with some evidence. Make 2-3 well-structured points.",
+    "hard": "Use sophisticated vocabulary, cite specific examples and studies, employ rhetorical techniques. Make 3-4 strong points with counter-arguments.",
+    "expert": "Use advanced rhetoric, reference specific experts/studies/data, employ complex argumentation strategies like reductio ad absurdum. Challenge the opponent's framework directly. Championship-level debate.",
+}
+
+ROUND_INSTRUCTIONS = {
+    "opening": "Deliver an opening statement establishing your position. Present your core thesis and preview your main arguments. 2-3 paragraphs.",
+    "rebuttal": "Directly address and counter the opponent's arguments from the transcript. Point out weaknesses in their reasoning and reinforce your position with new evidence. 2-3 paragraphs.",
+    "closing": "Deliver a powerful closing statement. Summarize why your side has won the debate, highlight unanswered points, and end with a compelling final thought. 1-2 paragraphs.",
+}
+
+
+@router.post("/generate-speech", response_model=GenerateSpeechResponse)
+async def generate_ai_speech(req: GenerateSpeechRequest):
+    """
+    Generates AI opponent debate speech text using Gemini.
+    """
+    client = _get_client()
+    transcript_text = _format_transcript(req.transcript)
+    ai_side = "AGAINST" if req.user_side == "for" else "FOR"
+    difficulty_instr = DIFFICULTY_INSTRUCTIONS.get(req.difficulty, DIFFICULTY_INSTRUCTIONS["medium"])
+    round_instr = ROUND_INSTRUCTIONS.get(req.round_name, ROUND_INSTRUCTIONS["opening"])
+
+    prompt = f"""You are a debate opponent in a formal parliamentary debate.
+
+Topic: "{req.topic}"
+You are arguing **{ai_side}** the motion.
+This is the **{req.round_name}** round.
+
+Difficulty level: {req.difficulty}
+{difficulty_instr}
+
+{round_instr}
+
+Transcript so far:
+{transcript_text}
+
+Now deliver your {req.round_name} speech. Write ONLY the speech text — no stage directions, no labels, no quotation marks. Speak naturally as if you are actually debating."""
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        text = response.text.strip()
+        # Strip any markdown fences or quotes
+        if text.startswith("```"):
+            text = text.split("\n", 1)[1]
+            if text.endswith("```"):
+                text = text[: text.rfind("```")]
+            text = text.strip()
+        if text.startswith('"') and text.endswith('"'):
+            text = text[1:-1]
+        return GenerateSpeechResponse(text=text)
+    except Exception as exc:
+        logger.error("Gemini speech generation error: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))

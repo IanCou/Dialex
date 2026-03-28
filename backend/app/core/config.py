@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # Google Gemini
     GEMINI_API_KEY: str = ""
 
+    # Hume AI (Expression Measurement)
+    HUME_API_KEY: str = ""
+    HUME_SECRET_KEY: str = ""
+
     # Database
     DATABASE_URL: str = "sqlite:///./dialex.db"
 

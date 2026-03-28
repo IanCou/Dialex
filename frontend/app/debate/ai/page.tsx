@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useTranscription } from "@/hooks/use-transcription"
 import { useDebateAI } from "@/hooks/use-debate-ai"
 import { useRAG } from "@/hooks/use-rag"
+import { useHume } from "@/hooks/use-hume"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -15,7 +16,6 @@ import {
   Mic,
   MicOff,
   Play,
-  Pause,
   RotateCcw,
   Settings,
   MessageSquare,
@@ -30,6 +30,9 @@ import {
   AlertTriangle,
   X,
   Loader2,
+  Volume2,
+  Timer,
+  SkipForward,
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -38,6 +41,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+
+const BACKEND_URL =
+  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000"
 
 const topics = [
   "Artificial Intelligence should be strictly regulated by governments",
@@ -52,6 +58,24 @@ const difficulties = [
   { value: "medium", label: "Medium", description: "Balanced debate experience" },
   { value: "hard", label: "Hard", description: "Complex arguments, interruptions" },
   { value: "expert", label: "Expert", description: "Championship level AI" },
+]
+
+// Debate round structure with durations in seconds
+interface DebateRound {
+  name: string
+  type: "user" | "ai"
+  roundKey: "opening" | "rebuttal" | "closing"
+  duration: number // seconds
+  label: string
+}
+
+const DEBATE_ROUNDS: DebateRound[] = [
+  { name: "Your Opening", type: "user", roundKey: "opening", duration: 180, label: "Opening Statement" },
+  { name: "AI Opening", type: "ai", roundKey: "opening", duration: 0, label: "AI Opening Statement" },
+  { name: "Your Rebuttal", type: "user", roundKey: "rebuttal", duration: 120, label: "Rebuttal" },
+  { name: "AI Rebuttal", type: "ai", roundKey: "rebuttal", duration: 0, label: "AI Rebuttal" },
+  { name: "Your Closing", type: "user", roundKey: "closing", duration: 60, label: "Closing Statement" },
+  { name: "AI Closing", type: "ai", roundKey: "closing", duration: 0, label: "AI Closing Statement" },
 ]
 
 interface TranscriptEntry {
@@ -70,23 +94,39 @@ export default function AIDebatePage() {
 
   const [isDebating, setIsDebating] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
-  const [isPaused, setIsPaused] = useState(false)
   const [difficulty, setDifficulty] = useState("medium")
   const [currentTopic, setCurrentTopic] = useState(topics[0])
-  const [elapsedTime, setElapsedTime] = useState(0)
   const [userSide, setUserSide] = useState<"for" | "against">("for")
 
-  // Analysis states
-  const [wordsPerMinute, setWordsPerMinute] = useState(145)
-  const [emotions, setEmotions] = useState([
-    { name: "Confidence", value: 72, color: "oklch(0.7 0.18 160)" },
-    { name: "Conviction", value: 65, color: "oklch(0.65 0.2 280)" },
-    { name: "Calmness", value: 80, color: "oklch(0.7 0.2 200)" },
-    { name: "Engagement", value: 58, color: "oklch(0.75 0.15 45)" },
-  ])
+  // Round management
+  const [currentRoundIndex, setCurrentRoundIndex] = useState(0)
+  const [roundTimeLeft, setRoundTimeLeft] = useState(0)
+  const [isAISpeaking, setIsAISpeaking] = useState(false)
+  const [isGeneratingAI, setIsGeneratingAI] = useState(false)
+  const [elapsedTime, setElapsedTime] = useState(0)
 
-  // Video / visual analysis (accumulated silently, shown after debate)
+  // Audio playback for AI TTS
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+
+  // Video / visual analysis
   const liveVisualRef = useRef<VisualAnalysis | null>(null)
+
+  // Hume prosody — pass transcript text getter for WPM calculation
+  const {
+    wpm: humeWpm,
+    emotions: humeEmotions,
+    startCapture: humeStartCapture,
+    stopCapture: humeStopCapture,
+  } = useHume({
+    getTranscriptText: () =>
+      transcriptRef.current
+        .filter((e) => e.speaker === "user")
+        .map((e) => e.text)
+        .join(" "),
+  })
+
+  // Keep a ref for the mic stream so Hume can tap into it
+  const micStreamRef = useRef<MediaStream | null>(null)
 
   // RAG search
   const [ragQuery, setRagQuery] = useState("")
@@ -98,11 +138,17 @@ export default function AIDebatePage() {
   } = useRAG()
 
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
+  const transcriptRef = useRef<TranscriptEntry[]>([])
+  useEffect(() => {
+    transcriptRef.current = transcript
+  }, [transcript])
 
   const elapsedTimeRef = useRef(elapsedTime)
   useEffect(() => {
     elapsedTimeRef.current = elapsedTime
   }, [elapsedTime])
+
+  const currentRound = DEBATE_ROUNDS[currentRoundIndex] ?? null
 
   // Debate AI integration (Gemini tips + intervention monitor)
   const {
@@ -177,31 +223,46 @@ export default function AIDebatePage() {
     })
   }, [lastFeedback])
 
-  // Timer
+  // Total elapsed time counter
   useEffect(() => {
-    if (isDebating && !isPaused) {
+    if (isDebating) {
       const interval = setInterval(() => {
         setElapsedTime((prev) => prev + 1)
       }, 1000)
       return () => clearInterval(interval)
     }
-  }, [isDebating, isPaused])
+  }, [isDebating])
 
-  // Simulate voice analysis updates when speaking
+  // Round countdown timer
   useEffect(() => {
-    if (isSpeaking) {
-      const interval = setInterval(() => {
-        setWordsPerMinute(130 + Math.floor(Math.random() * 40))
-        setEmotions((prev) =>
-          prev.map((e) => ({
-            ...e,
-            value: Math.max(30, Math.min(95, e.value + (Math.random() - 0.5) * 10)),
-          })),
-        )
-      }, 2000)
-      return () => clearInterval(interval)
+    if (!isDebating || !currentRound || currentRound.type !== "user" || roundTimeLeft <= 0) return
+
+    const interval = setInterval(() => {
+      setRoundTimeLeft((prev) => {
+        if (prev <= 1) {
+          // Time's up — auto-end user turn
+          clearInterval(interval)
+          return 0
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [isDebating, currentRound, roundTimeLeft])
+
+  // When user round timer hits 0, auto-stop speaking and advance
+  useEffect(() => {
+    if (
+      isDebating &&
+      currentRound &&
+      currentRound.type === "user" &&
+      roundTimeLeft === 0 &&
+      isSpeaking
+    ) {
+      handleStopSpeaking()
     }
-  }, [isSpeaking])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roundTimeLeft])
 
   const handleVisualAnalysis = useCallback((analysis: VisualAnalysis) => {
     liveVisualRef.current = analysis
@@ -219,48 +280,220 @@ export default function AIDebatePage() {
     return `${mins}:${secs.toString().padStart(2, "0")}`
   }
 
+  // ── Generate AI speech, add to transcript, play via TTS ──
+
+  const generateAndPlayAISpeech = useCallback(
+    async (roundKey: "opening" | "rebuttal" | "closing") => {
+      setIsGeneratingAI(true)
+      setIsAISpeaking(true)
+
+      try {
+        // Step 1: Generate speech text via Gemini
+        const genResp = await fetch(`${BACKEND_URL}/api/debate/generate-speech`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transcript: transcript.map((e) => ({
+              speaker: e.speaker,
+              text: e.text,
+              timestamp: e.timestamp,
+            })),
+            topic: currentTopic,
+            user_side: userSide,
+            round_name: roundKey,
+            difficulty,
+          }),
+        })
+
+        if (!genResp.ok) throw new Error("Failed to generate AI speech")
+        const { text: aiText } = await genResp.json()
+
+        // Step 2: Add AI text to transcript
+        setTranscript((prev) => [
+          ...prev,
+          {
+            id: prev.length + 1,
+            speaker: "ai" as const,
+            text: aiText,
+            timestamp: elapsedTimeRef.current,
+          },
+        ])
+
+        setIsGeneratingAI(false)
+
+        // Step 3: Play via TTS
+        const ttsResp = await fetch(`${BACKEND_URL}/api/tts/speak`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: aiText }),
+        })
+
+        if (!ttsResp.ok) throw new Error("TTS failed")
+        const audioBlob = await ttsResp.blob()
+        const audioUrl = URL.createObjectURL(audioBlob)
+
+        const audio = new Audio(audioUrl)
+        audioRef.current = audio
+
+        await new Promise<void>((resolve) => {
+          audio.onended = () => {
+            URL.revokeObjectURL(audioUrl)
+            resolve()
+          }
+          audio.onerror = () => {
+            URL.revokeObjectURL(audioUrl)
+            resolve()
+          }
+          audio.play()
+        })
+      } catch (err) {
+        console.error("AI speech error:", err)
+        // If generation failed, add a fallback message
+        if (isGeneratingAI) {
+          setTranscript((prev) => [
+            ...prev,
+            {
+              id: prev.length + 1,
+              speaker: "ai" as const,
+              text: "[AI speech generation failed — please check backend connection]",
+              timestamp: elapsedTimeRef.current,
+            },
+          ])
+        }
+      } finally {
+        setIsGeneratingAI(false)
+        setIsAISpeaking(false)
+        audioRef.current = null
+      }
+    },
+    [transcript, currentTopic, userSide, difficulty, isGeneratingAI],
+  )
+
+  // ── Advance to next round ──
+
+  const advanceRound = useCallback(async () => {
+    const nextIndex = currentRoundIndex + 1
+    if (nextIndex >= DEBATE_ROUNDS.length) {
+      // Debate is over
+      handleEndDebate()
+      return
+    }
+
+    setCurrentRoundIndex(nextIndex)
+    const nextRound = DEBATE_ROUNDS[nextIndex]
+
+    if (nextRound.type === "ai") {
+      // AI turn: generate speech, then auto-advance to next round
+      await generateAndPlayAISpeech(nextRound.roundKey)
+
+      // After AI finishes, advance again
+      const afterAIIndex = nextIndex + 1
+      if (afterAIIndex >= DEBATE_ROUNDS.length) {
+        handleEndDebate()
+        return
+      }
+      setCurrentRoundIndex(afterAIIndex)
+      const afterAIRound = DEBATE_ROUNDS[afterAIIndex]
+      setRoundTimeLeft(afterAIRound.duration)
+    } else {
+      // User turn: set timer
+      setRoundTimeLeft(nextRound.duration)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentRoundIndex, generateAndPlayAISpeech])
+
+  // ── Start / Stop speaking ──
+
+  const handleStartSpeaking = useCallback(async () => {
+    if (isSpeaking || !currentRound || currentRound.type !== "user") return
+    setIsSpeaking(true)
+
+    // Get mic stream for Hume
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      })
+      micStreamRef.current = stream
+      humeStartCapture(stream)
+    } catch {
+      // Hume capture failed, continue without it
+    }
+
+    await startRecording()
+  }, [isSpeaking, currentRound, startRecording, humeStartCapture])
+
+  const handleStopSpeaking = useCallback(() => {
+    if (!isSpeaking) return
+    setIsSpeaking(false)
+    stopRecording()
+    humeStopCapture()
+
+    // Stop mic stream for Hume
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop())
+      micStreamRef.current = null
+    }
+  }, [isSpeaking, stopRecording, humeStopCapture])
+
+  // ── End user turn (stop mic, advance to AI) ──
+
+  const handleEndTurn = useCallback(() => {
+    handleStopSpeaking()
+    // Small delay to let final transcript arrive before advancing
+    setTimeout(() => {
+      advanceRound()
+    }, 1500)
+  }, [handleStopSpeaking, advanceRound])
+
+  // ── Skip AI speech ──
+
+  const handleSkipAI = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    setIsAISpeaking(false)
+    setIsGeneratingAI(false)
+  }, [])
+
+  // ── Debate lifecycle ──
+
   const handleStartDebate = useCallback(() => {
     setIsDebating(true)
     setElapsedTime(0)
-    setTranscript([
-      {
-        id: 1,
-        speaker: "ai",
-        text: `Welcome to the debate. The topic is: "${currentTopic}". You are arguing ${userSide.toUpperCase()} this motion. Please begin your opening statement.`,
-        timestamp: 0,
-      },
-    ])
+    setCurrentRoundIndex(0)
+    setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
+    setTranscript([])
     ragSeed()
     startMonitoring()
-  }, [currentTopic, userSide, ragSeed, startMonitoring])
-
-  const handleToggleSpeaking = useCallback(async () => {
-    if (!isSpeaking) {
-      setIsSpeaking(true)
-      await startRecording()
-    } else {
-      setIsSpeaking(false)
-      stopRecording()
-    }
-  }, [isSpeaking, startRecording, stopRecording])
+  }, [ragSeed, startMonitoring])
 
   const handleEndDebate = useCallback(() => {
     stopRecording()
     stopMonitoring()
-    // Serialize all analytics to localStorage then navigate to results page
+    humeStopCapture()
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop())
+      micStreamRef.current = null
+    }
+
     const results = {
       topic: currentTopic,
       side: userSide,
       difficulty,
       durationSeconds: elapsedTime,
-      wordsPerMinute,
-      emotions,
+      wordsPerMinute: humeWpm,
+      emotions: humeEmotions,
       transcript,
       visualAnalysis: liveVisualRef.current,
     }
     localStorage.setItem("dialex_debate_results", JSON.stringify(results))
     router.push("/debate/ai/results")
-  }, [stopRecording, stopMonitoring, currentTopic, userSide, difficulty, elapsedTime, wordsPerMinute, emotions, transcript, router])
+  }, [stopRecording, stopMonitoring, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
 
   const handleRagSearch = useCallback(
     (e: React.FormEvent) => {
@@ -269,6 +502,16 @@ export default function AIDebatePage() {
     },
     [ragQuery, ragSearch, currentTopic],
   )
+
+  // Timer color based on time remaining
+  const timerColor =
+    currentRound && currentRound.type === "user"
+      ? roundTimeLeft <= 10
+        ? "text-destructive"
+        : roundTimeLeft <= 30
+          ? "text-[oklch(0.75_0.15_45)]"
+          : "text-foreground"
+      : "text-foreground"
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
@@ -327,14 +570,31 @@ export default function AIDebatePage() {
         </div>
         <div className="flex items-center gap-3">
           {isDebating && (
-            <div className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2">
-              <Clock className="size-4 text-muted-foreground" />
-              <span className="font-mono font-medium">{formatTime(elapsedTime)}</span>
-            </div>
+            <>
+              {/* Round indicator */}
+              <div className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2">
+                <Timer className="size-4 text-accent" />
+                <span className="text-sm font-medium">
+                  {currentRound?.label ?? "Complete"}
+                </span>
+              </div>
+              {/* Countdown timer for user rounds */}
+              {currentRound && currentRound.type === "user" && (
+                <div className={cn("flex items-center gap-2 rounded-full bg-secondary px-4 py-2", timerColor)}>
+                  <Clock className="size-4" />
+                  <span className="font-mono text-lg font-bold">{formatTime(roundTimeLeft)}</span>
+                </div>
+              )}
+              {/* Total elapsed */}
+              <div className="flex items-center gap-2 rounded-full bg-secondary px-3 py-2">
+                <Clock className="size-3 text-muted-foreground" />
+                <span className="font-mono text-xs text-muted-foreground">{formatTime(elapsedTime)}</span>
+              </div>
+            </>
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline">
+              <Button variant="outline" disabled={isDebating}>
                 <Settings className="mr-2 size-4" />
                 {difficulties.find((d) => d.value === difficulty)?.label}
                 <ChevronDown className="ml-2 size-4" />
@@ -407,6 +667,29 @@ export default function AIDebatePage() {
               </div>
             </div>
 
+            {/* Round structure preview */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium">Debate Structure</label>
+              <div className="grid grid-cols-3 gap-2">
+                {DEBATE_ROUNDS.map((round, i) => (
+                  <div
+                    key={i}
+                    className={cn(
+                      "rounded-lg border border-border p-3 text-center",
+                      round.type === "user" ? "bg-accent/5" : "bg-secondary/30",
+                    )}
+                  >
+                    <div className="text-xs font-medium">{round.name}</div>
+                    {round.duration > 0 && (
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        {formatTime(round.duration)}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <Button size="lg" className="w-full" onClick={handleStartDebate}>
               <Play className="mr-2 size-5" />
               Start Debate
@@ -418,7 +701,7 @@ export default function AIDebatePage() {
       {/* Main Debate Interface — 3-column: video+controls | transcript | AI sidebar */}
       {isDebating && (
         <div className="grid gap-6 lg:grid-cols-3 lg:h-[calc(100vh-10rem)]">
-          {/* Left Column: Video + Waveform + Controls */}
+          {/* Left Column: Video + Waveform + Controls + WPM */}
           <div className="flex flex-col gap-3 overflow-hidden h-full max-h-[calc(100vh-9rem)]">
             {/* Topic Banner */}
             <Card className="border-border bg-card shrink-0">
@@ -455,41 +738,95 @@ export default function AIDebatePage() {
               </CardContent>
             </Card>
 
+            {/* WPM & Emotions from Hume */}
+            <Card className="border-border bg-card shrink-0">
+              <CardContent className="p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium text-muted-foreground">Voice Analysis</span>
+                  {humeWpm > 0 && (
+                    <Badge variant="outline" className="text-xs">
+                      {humeWpm} WPM
+                    </Badge>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {humeEmotions.map((emotion) => (
+                    <div key={emotion.name} className="flex items-center gap-2">
+                      <div className="flex-1">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span>{emotion.name}</span>
+                          <span className="text-muted-foreground">{Math.round(emotion.value)}%</span>
+                        </div>
+                        <div className="mt-0.5 h-1.5 w-full rounded-full bg-secondary">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${emotion.value}%`,
+                              backgroundColor: emotion.color,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
             {/* Waveform & Controls */}
             <Card className="border-border bg-card shrink-0">
               <CardContent className="p-2 flex flex-col gap-2">
                 <div className="h-4">
                   <AudioWaveform isActive={isSpeaking} />
                 </div>
-                <div className="flex items-center justify-center gap-4">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-10"
-                    onClick={handleEndDebate}
-                    title="End Debate"
-                  >
-                    <RotateCcw className="size-4" />
-                  </Button>
-                  <Button
-                    size="lg"
-                    className={cn(
-                      "size-14 rounded-full",
-                      isSpeaking && "bg-destructive hover:bg-destructive/90",
+
+                {/* AI speaking indicator */}
+                {(isAISpeaking || isGeneratingAI) && (
+                  <div className="flex items-center justify-center gap-2 py-2">
+                    {isGeneratingAI ? (
+                      <>
+                        <Loader2 className="size-4 animate-spin text-accent" />
+                        <span className="text-sm text-muted-foreground">AI is thinking...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="size-4 text-accent animate-pulse" />
+                        <span className="text-sm text-muted-foreground">AI is speaking...</span>
+                        <Button variant="ghost" size="sm" onClick={handleSkipAI}>
+                          <SkipForward className="size-3 mr-1" />
+                          Skip
+                        </Button>
+                      </>
                     )}
-                    onClick={handleToggleSpeaking}
-                  >
-                    {isSpeaking ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-10"
-                    onClick={() => setIsPaused(!isPaused)}
-                  >
-                    {isPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
-                  </Button>
-                </div>
+                  </div>
+                )}
+
+                {/* User turn controls */}
+                {currentRound && currentRound.type === "user" && !isAISpeaking && (
+                  <div className="flex items-center justify-center gap-4">
+                    <Button
+                      size="lg"
+                      className={cn(
+                        "size-14 rounded-full",
+                        isSpeaking && "bg-destructive hover:bg-destructive/90",
+                      )}
+                      onClick={isSpeaking ? handleStopSpeaking : handleStartSpeaking}
+                      disabled={roundTimeLeft === 0}
+                    >
+                      {isSpeaking ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleEndTurn}
+                      title="End your turn and let AI respond"
+                    >
+                      <SkipForward className="size-4 mr-1" />
+                      End Turn
+                    </Button>
+                  </div>
+                )}
+
                 <Button variant="destructive" className="w-full shrink-0 h-9" onClick={handleEndDebate}>
                   <Flag className="mr-2 size-4" />
                   End Debate
@@ -517,6 +854,17 @@ export default function AIDebatePage() {
                 <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                   <AlertCircle className="size-4 shrink-0" />
                   {transcriptionError}
+                </div>
+              )}
+              {transcript.length === 0 && !interimText && (
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                  <Mic className="size-8 text-muted-foreground/50 mb-3" />
+                  <p className="text-sm text-muted-foreground">
+                    Press the microphone button to begin your opening statement.
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    You have {formatTime(DEBATE_ROUNDS[0].duration)} for your opening.
+                  </p>
                 </div>
               )}
               {transcript.map((entry) => (
@@ -569,8 +917,42 @@ export default function AIDebatePage() {
             </CardContent>
           </Card>
 
-          {/* Right Column: AI Tips + Evidence Search */}
+          {/* Right Column: AI Tips + Evidence Search + Round Progress */}
           <div className="flex flex-col gap-3 overflow-y-auto h-full max-h-[calc(100vh-10rem)]">
+            {/* Round Progress */}
+            <Card className="border-border bg-card shrink-0">
+              <CardHeader className="py-3">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Timer className="size-4 text-accent" />
+                  Debate Rounds
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-0 pb-3">
+                <div className="flex flex-col gap-1">
+                  {DEBATE_ROUNDS.map((round, i) => (
+                    <div
+                      key={i}
+                      className={cn(
+                        "flex items-center justify-between rounded px-2 py-1 text-xs",
+                        i === currentRoundIndex && "bg-accent/10 font-medium",
+                        i < currentRoundIndex && "text-muted-foreground line-through",
+                      )}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {i < currentRoundIndex && <CheckCircle2 className="size-3 text-[oklch(0.7_0.18_160)]" />}
+                        {i === currentRoundIndex && <Play className="size-3 text-accent" />}
+                        {i > currentRoundIndex && <Clock className="size-3 text-muted-foreground" />}
+                        {round.name}
+                      </span>
+                      {round.duration > 0 && (
+                        <span className="text-muted-foreground">{formatTime(round.duration)}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
             {/* AI Tips — powered by Gemini */}
             <Card className="border-border bg-card">
               <CardHeader className="py-4">
