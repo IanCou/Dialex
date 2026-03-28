@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react"
-import { useSearchParams } from "next/navigation"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { AudioWaveform } from "@/components/audio-waveform"
+import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AudioWaveform } from "@/components/audio-waveform";
 import {
   Mic,
   MicOff,
@@ -24,8 +30,10 @@ import {
   Shield,
   Target,
   Flag,
-} from "lucide-react"
-import { cn } from "@/lib/utils"
+  Loader2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useLiveSession } from "@/hooks/use-live-session";
 
 interface Player {
   id: string;
@@ -111,7 +119,8 @@ export default function LiveDebatePage() {
   const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
   const [userSide, setUserSide] = useState<"for" | "against" | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
-  const [isSpeaking, setIsSpeaking] = useState(false);
+  const session = useLiveSession();
+  const isSpeaking = session.isRecording;
   const [currentSpeaker, setCurrentSpeaker] = useState<
     "user" | "opponent" | null
   >(null);
@@ -184,28 +193,37 @@ export default function LiveDebatePage() {
     setTranscript([]);
   };
 
-  const handleToggleSpeaking = () => {
+  const handleToggleSpeaking = async () => {
     if (!isSpeaking) {
-      setIsSpeaking(true)
-      setCurrentSpeaker("user")
-      
-      // Simulate speaking and adding to transcript
-      setTimeout(() => {
+      // ── start speaking turn ──────────────────────────────────────────────
+      setCurrentSpeaker("user");
+      session.reset();
+      try {
+        await session.start();
+      } catch {
+        // error is already set inside the hook
+        setCurrentSpeaker(null);
+      }
+    } else {
+      // ── stop speaking, use real transcript ───────────────────────────────
+      const snapshot = session.stop();
+      setCurrentSpeaker(null);
+
+      const text = snapshot.finalTranscript.trim();
+      if (text) {
         setTranscript((prev) => [
           ...prev,
           {
             id: prev.length + 1,
             speaker: "user",
-            text: "The evidence clearly shows that this approach would benefit society as a whole. When we look at comparable implementations in other countries, we see consistent positive outcomes.",
+            text,
             timestamp: elapsedTime,
           },
-        ])
-        setUserScore((prev) => prev + Math.floor(Math.random() * 15) + 5)
-      }, 3000)
-    } else {
-      setIsSpeaking(false)
-      
-      // Simulate opponent speaking
+        ]);
+        setUserScore((prev) => prev + Math.floor(Math.random() * 15) + 5);
+      }
+
+      // Simulated opponent rebuttal
       setTimeout(() => {
         setCurrentSpeaker("opponent");
         setTimeout(() => {
@@ -220,10 +238,10 @@ export default function LiveDebatePage() {
           ]);
           setOpponentScore((prev) => prev + Math.floor(Math.random() * 15) + 5);
           setCurrentSpeaker(null);
-        }, 4000);
-      }, 1000);
+        }, 4_000);
+      }, 1_000);
     }
-  }
+  };
 
   const handleEndDebate = () => {
     const finalUserScore = userScore;
@@ -249,6 +267,7 @@ export default function LiveDebatePage() {
   };
 
   const handlePlayAgain = () => {
+    session.stop();
     setMatchState("idle");
     setOpponent(null);
     setSelectedTopic(null);
@@ -586,7 +605,21 @@ export default function LiveDebatePage() {
                   />
                 </div>
 
-                <div className="flex justify-center">
+                <div className="flex flex-col items-center gap-2">
+                  {/* Live interim transcript while speaking */}
+                  {isSpeaking &&
+                    (session.finalTranscript || session.interimTranscript) && (
+                      <div className="w-full rounded-lg border border-accent/30 bg-accent/5 px-4 py-2 text-sm leading-relaxed">
+                        <span>{session.finalTranscript}</span>
+                        {session.interimTranscript && (
+                          <span className="text-muted-foreground">
+                            {session.finalTranscript ? " " : ""}
+                            {session.interimTranscript}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                   <Button
                     size="lg"
                     className={cn(
@@ -602,6 +635,20 @@ export default function LiveDebatePage() {
                       <Mic className="size-6" />
                     )}
                   </Button>
+
+                  <p className="text-center text-xs text-muted-foreground">
+                    {isSpeaking
+                      ? "Recording & analysing… click to stop"
+                      : currentSpeaker === "opponent"
+                        ? `${opponent.name} is speaking…`
+                        : "Click to speak"}
+                  </p>
+
+                  {session.error && (
+                    <p className="text-center text-xs text-destructive">
+                      {session.error}
+                    </p>
+                  )}
                 </div>
               </CardContent>
             </Card>

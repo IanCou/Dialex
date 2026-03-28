@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api import hume
+from app.api import hume, stream
 
 router = APIRouter()
 
@@ -16,3 +16,4 @@ async def ping():
 
 
 router.include_router(hume.router, tags=["Transcription"])
+router.include_router(stream.router, tags=["Streaming"])
