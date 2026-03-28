@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { AudioWaveform } from "@/components/audio-waveform"
 import { EmotionIndicator, PacingIndicator } from "@/components/emotion-indicator"
+import { VideoFeed, VisualAnalysis } from "@/components/video-feed"
 import {
   Mic,
   MicOff,
@@ -78,8 +79,14 @@ export default function AIDebatePage() {
     { name: "Engagement", value: 58, color: "oklch(0.75 0.15 45)" },
   ])
   
-  const [gestureScore, setGestureScore] = useState(73)
-  const [eyeContact, setEyeContact] = useState(68)
+  const [visualAnalysis, setVisualAnalysis] = useState<VisualAnalysis>({
+    gestureScore: 73,
+    eyeContact: 68,
+    postureScore: 72,
+    expressionLabel: "Confident",
+    expressionConfidence: 0.91,
+  })
+  const [cameraActive, setCameraActive] = useState(false)
   
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([
     {
@@ -100,7 +107,7 @@ export default function AIDebatePage() {
     }
   }, [isDebating, isPaused])
 
-  // Simulate analysis updates
+  // Simulate voice analysis updates when speaking
   useEffect(() => {
     if (isSpeaking) {
       const interval = setInterval(() => {
@@ -111,12 +118,15 @@ export default function AIDebatePage() {
             value: Math.max(30, Math.min(95, e.value + (Math.random() - 0.5) * 10)),
           }))
         )
-        setGestureScore(60 + Math.floor(Math.random() * 30))
-        setEyeContact(55 + Math.floor(Math.random() * 35))
       }, 2000)
       return () => clearInterval(interval)
     }
   }, [isSpeaking])
+
+  const handleVisualAnalysis = useCallback((analysis: VisualAnalysis) => {
+    setVisualAnalysis(analysis)
+    setCameraActive(true)
+  }, [])
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -449,34 +459,47 @@ export default function AIDebatePage() {
                   </TabsContent>
                   
                   <TabsContent value="visual" className="mt-4 space-y-4">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          <Hand className="size-4" />
-                          Gesture Score
-                        </span>
-                        <span className="font-medium">{gestureScore}/100</span>
-                      </div>
-                      <Progress value={gestureScore} className="h-2" />
-                    </div>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2 text-muted-foreground">
-                          <Eye className="size-4" />
-                          Eye Contact
-                        </span>
-                        <span className="font-medium">{eyeContact}/100</span>
-                      </div>
-                      <Progress value={eyeContact} className="h-2" />
-                    </div>
-                    <div className="rounded-lg border border-border bg-secondary/30 p-3">
-                      <p className="text-xs text-muted-foreground">
-                        Enable camera for real-time gesture and expression analysis
-                      </p>
-                      <Button size="sm" variant="outline" className="mt-2 w-full">
-                        Enable Camera
-                      </Button>
-                    </div>
+                    {/* Live video feed with AI overlay */}
+                    <VideoFeed
+                      isActive={isDebating}
+                      onAnalysis={handleVisualAnalysis}
+                    />
+
+                    {/* Scores driven by camera (or defaults when camera off) */}
+                    {cameraActive && (
+                      <>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="flex items-center gap-2 text-muted-foreground">
+                              <Hand className="size-4" />
+                              Gesture Score
+                            </span>
+                            <span className="font-medium">{visualAnalysis.gestureScore}/100</span>
+                          </div>
+                          <Progress value={visualAnalysis.gestureScore} className="h-2" />
+                        </div>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="flex items-center gap-2 text-muted-foreground">
+                              <Eye className="size-4" />
+                              Eye Contact
+                            </span>
+                            <span className="font-medium">{visualAnalysis.eyeContact}/100</span>
+                          </div>
+                          <Progress value={visualAnalysis.eyeContact} className="h-2" />
+                        </div>
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="flex items-center gap-2 text-muted-foreground">
+                              <Eye className="size-4" />
+                              Posture
+                            </span>
+                            <span className="font-medium">{visualAnalysis.postureScore}/100</span>
+                          </div>
+                          <Progress value={visualAnalysis.postureScore} className="h-2" />
+                        </div>
+                      </>
+                    )}
                   </TabsContent>
                 </Tabs>
               </CardContent>
