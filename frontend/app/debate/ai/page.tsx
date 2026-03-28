@@ -69,6 +69,7 @@ export default function AIDebatePage() {
   const router = useRouter()
 
   const [isDebating, setIsDebating] = useState(false)
+  const [isFinished, setIsFinished] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
   const [difficulty, setDifficulty] = useState("medium")
@@ -247,7 +248,11 @@ export default function AIDebatePage() {
   const handleEndDebate = useCallback(() => {
     stopRecording()
     stopMonitoring()
-    // Serialize all analytics to localStorage then navigate to results page
+    setIsSpeaking(false)
+    setIsFinished(true)
+  }, [stopRecording, stopMonitoring])
+
+  const handleGoToResults = useCallback(() => {
     const results = {
       topic: currentTopic,
       side: userSide,
@@ -260,7 +265,7 @@ export default function AIDebatePage() {
     }
     localStorage.setItem("dialex_debate_results", JSON.stringify(results))
     router.push("/debate/ai/results")
-  }, [stopRecording, stopMonitoring, currentTopic, userSide, difficulty, elapsedTime, wordsPerMinute, emotions, transcript, router])
+  }, [currentTopic, userSide, difficulty, elapsedTime, wordsPerMinute, emotions, transcript, router])
 
   const handleRagSearch = useCallback(
     (e: React.FormEvent) => {
@@ -415,11 +420,11 @@ export default function AIDebatePage() {
         </Card>
       )}
 
-      {/* Main Debate Interface — 3-column: video+controls | transcript | AI sidebar */}
-      {isDebating && (
+      {/* Main Debate Interface — Active: 2-column (video 2/3 + transcript 1/3) */}
+      {isDebating && !isFinished && (
         <div className="grid gap-6 lg:grid-cols-3 lg:h-[calc(100vh-10rem)]">
-          {/* Left Column: Video + Waveform + Controls */}
-          <div className="flex flex-col gap-3 overflow-hidden h-full max-h-[calc(100vh-9rem)]">
+          {/* Left: Video + Waveform + Controls (spans 2 cols = 2/3 width) */}
+          <div className="lg:col-span-2 flex flex-col gap-3 overflow-hidden h-full max-h-[calc(100vh-9rem)]">
             {/* Topic Banner */}
             <Card className="border-border bg-card shrink-0">
               <CardContent className="p-3">
@@ -443,7 +448,7 @@ export default function AIDebatePage() {
             </Card>
 
             {/* Video Feed */}
-            <Card className="border-border bg-card overflow-hidden flex-1 min-h-[150px]">
+            <Card className="border-border bg-card overflow-hidden flex-1 min-h-[250px]">
               <CardContent className="p-0 h-full">
                 <div className="relative h-full w-full">
                   <VideoFeed
@@ -498,7 +503,7 @@ export default function AIDebatePage() {
             </Card>
           </div>
 
-          {/* Middle Column: Transcript */}
+          {/* Right: Transcript (1/3 width) */}
           <Card className="border-border bg-card flex flex-col overflow-hidden h-full max-h-[calc(100vh-10rem)]">
             <CardHeader className="py-4 shrink-0">
               <div className="flex items-center justify-between">
@@ -538,21 +543,6 @@ export default function AIDebatePage() {
                     </span>
                   </div>
                   <p className="text-sm leading-relaxed">{entry.text}</p>
-                  {entry.feedback && (
-                    <div
-                      className={cn(
-                        "mt-3 flex items-start gap-2 rounded-md p-2 text-xs",
-                        entry.feedback.type === "good" &&
-                          "bg-[oklch(0.7_0.18_160/0.1)] text-[oklch(0.7_0.18_160)]",
-                        entry.feedback.type === "suggestion" && "bg-accent/10 text-accent",
-                        entry.feedback.type === "warning" &&
-                          "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]",
-                      )}
-                    >
-                      <Sparkles className="size-4 shrink-0" />
-                      <span>{entry.feedback.message}</span>
-                    </div>
-                  )}
                 </div>
               ))}
               {/* Interim transcript while speaking */}
@@ -568,21 +558,93 @@ export default function AIDebatePage() {
               <div ref={transcriptEndRef} />
             </CardContent>
           </Card>
+        </div>
+      )}
 
-          {/* Right Column: AI Tips + Evidence Search */}
-          <div className="flex flex-col gap-3 overflow-y-auto h-full max-h-[calc(100vh-10rem)]">
-            {/* AI Tips — powered by Gemini */}
-            <Card className="border-border bg-card">
-              <CardHeader className="py-4">
+      {/* Post-Debate Review — shows AI Tips, Evidence Search + Transcript */}
+      {isDebating && isFinished && (
+        <div className="space-y-6">
+          {/* Finished banner */}
+          <Card className="border-border bg-card">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex size-10 items-center justify-center rounded-full bg-accent/10">
+                    <CheckCircle2 className="size-5 text-accent" />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold">Round Finished</h2>
+                    <p className="text-sm text-muted-foreground">
+                      Duration: {formatTime(elapsedTime)} &middot; Review your AI tips and search for evidence below
+                    </p>
+                  </div>
+                </div>
+                <Button onClick={handleGoToResults}>
+                  View Full Results
+                  <ChevronDown className="ml-2 size-4 -rotate-90" />
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-6 lg:grid-cols-3 lg:h-[calc(100vh-16rem)]">
+            {/* Transcript (scrollable) */}
+            <Card className="border-border bg-card flex flex-col overflow-hidden h-full max-h-[calc(100vh-16rem)]">
+              <CardHeader className="py-4 shrink-0">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <MessageSquare className="size-5" />
+                  Transcript
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex-1 overflow-y-auto p-4 pt-0 space-y-4">
+                {transcript.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className={cn(
+                      "rounded-lg p-3 sm:p-4",
+                      entry.speaker === "user"
+                        ? "ml-4 sm:ml-8 bg-accent/10 border-l-2 border-accent"
+                        : "mr-4 sm:mr-8 bg-secondary/50 border-l-2 border-muted-foreground",
+                    )}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-medium">
+                        {entry.speaker === "user" ? "You" : "AI Opponent"}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {formatTime(entry.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-sm leading-relaxed">{entry.text}</p>
+                    {entry.feedback && (
+                      <div
+                        className={cn(
+                          "mt-3 flex items-start gap-2 rounded-md p-2 text-xs",
+                          entry.feedback.type === "good" &&
+                            "bg-[oklch(0.7_0.18_160/0.1)] text-[oklch(0.7_0.18_160)]",
+                          entry.feedback.type === "suggestion" && "bg-accent/10 text-accent",
+                          entry.feedback.type === "warning" &&
+                            "bg-[oklch(0.75_0.15_45/0.1)] text-[oklch(0.75_0.15_45)]",
+                        )}
+                      >
+                        <Sparkles className="size-4 shrink-0" />
+                        <span>{entry.feedback.message}</span>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            {/* AI Tips */}
+            <Card className="border-border bg-card flex flex-col overflow-hidden h-full max-h-[calc(100vh-16rem)]">
+              <CardHeader className="py-4 shrink-0">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Sparkles className="size-5 text-accent" />
                   AI Tips
-                  {isAnalyzing && (
-                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                  )}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 pt-0">
+              <CardContent className="flex-1 overflow-y-auto space-y-3 pt-0">
                 {aiTips.length > 0 ? (
                   aiTips.map((tip, i) => (
                     <div key={i} className="rounded-lg bg-secondary/50 p-3">
@@ -608,22 +670,22 @@ export default function AIDebatePage() {
                 ) : (
                   <div className="rounded-lg bg-secondary/50 p-3">
                     <p className="text-sm text-muted-foreground">
-                      Start speaking to receive real-time AI coaching tips.
+                      No tips were generated during this round.
                     </p>
                   </div>
                 )}
               </CardContent>
             </Card>
 
-            {/* Knowledge Retrieval (RAG) */}
-            <Card className="border-border bg-card">
-              <CardHeader className="py-4">
+            {/* Evidence Search */}
+            <Card className="border-border bg-card flex flex-col overflow-hidden h-full max-h-[calc(100vh-16rem)]">
+              <CardHeader className="py-4 shrink-0">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <BookOpen className="size-5 text-accent" />
                   Evidence Search
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 pt-0">
+              <CardContent className="flex-1 overflow-y-auto space-y-3 pt-0">
                 <form onSubmit={handleRagSearch} className="flex gap-2">
                   <Input
                     placeholder="Search for evidence..."
@@ -640,7 +702,7 @@ export default function AIDebatePage() {
                   </Button>
                 </form>
                 {ragResults.length > 0 ? (
-                  <div className="max-h-48 space-y-2 overflow-y-auto">
+                  <div className="space-y-2">
                     {ragResults.map((result, i) => (
                       <div
                         key={i}
@@ -664,7 +726,7 @@ export default function AIDebatePage() {
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    Search for statistics, evidence, and facts to support your arguments.
+                    Search for statistics, evidence, and facts to strengthen your next round.
                   </p>
                 )}
               </CardContent>
