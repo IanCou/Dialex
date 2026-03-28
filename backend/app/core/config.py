@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "sqlite:///./dialex.db"
 
+    # MongoDB (Atlas)
+    MONGODB_URL: str = "mongodb://localhost:27017"
+    MONGODB_DB_NAME: str = "dialex"
+
     # ChromaDB
     CHROMA_PERSIST_DIR: str = "./chroma_db"
 

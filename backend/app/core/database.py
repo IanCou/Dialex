@@ -1,0 +1,22 @@
+from motor.motor_asyncio import AsyncIOMotorClient
+from beanie import init_beanie
+from app.core.config import settings
+
+client: AsyncIOMotorClient = None
+
+
+async def connect_db():
+    global client
+    client = AsyncIOMotorClient(settings.MONGODB_URL)
+    # Import document models here to avoid circular imports
+    from app.models.user import User
+    await init_beanie(
+        database=client[settings.MONGODB_DB_NAME],
+        document_models=[User],
+    )
+
+
+async def close_db():
+    global client
+    if client:
+        client.close()
