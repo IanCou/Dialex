@@ -134,6 +134,8 @@ export default function AIDebatePage() {
 
   // Keep a ref for the mic stream so Hume can tap into it
   const micStreamRef = useRef<MediaStream | null>(null)
+  // Also keep as state so AudioWaveform re-renders when stream changes
+  const [micStream, setMicStream] = useState<MediaStream | null>(null)
 
   // RAG search
   const [ragQuery, setRagQuery] = useState("")
@@ -413,6 +415,7 @@ export default function AIDebatePage() {
         audio: { echoCancellation: true, noiseSuppression: true },
       })
       micStreamRef.current = stream
+      setMicStream(stream)
       humeStartCapture(stream)
     } catch {
       // Hume capture failed, continue without it
@@ -431,6 +434,7 @@ export default function AIDebatePage() {
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop())
       micStreamRef.current = null
+      setMicStream(null)
     }
   }, [isSpeaking, stopRecording, humeStopCapture])
 
@@ -480,6 +484,7 @@ export default function AIDebatePage() {
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop())
       micStreamRef.current = null
+      setMicStream(null)
     }
 
     const results = {
@@ -730,7 +735,7 @@ export default function AIDebatePage() {
             <Card className="border-border bg-card shrink-0">
               <CardContent className="p-2 flex flex-col gap-2">
                 <div className="h-4">
-                  <AudioWaveform isActive={isSpeaking} />
+                  <AudioWaveform isActive={isSpeaking} stream={micStream} />
                 </div>
 
                 {/* AI speaking indicator */}

@@ -61,6 +61,7 @@ class SegmentReviewRequest(BaseModel):
     emotions: List[EmotionEntry] = []
     wpm: Optional[float] = None
     timestamp: int = 0
+    opponent_text: Optional[str] = None  # preceding opponent speech, if any
 
 
 class SegmentScores(BaseModel):
@@ -194,6 +195,14 @@ async def review_segment(req: SegmentReviewRequest):
         emotion_str = ", ".join(f"{e.name}: {e.value:.0f}%" for e in req.emotions)
         metadata_lines.append(f"Detected emotions: {emotion_str}")
 
+    # Build opponent context block
+    opponent_block = ""
+    if req.opponent_text:
+        opponent_block = f"""
+Opponent's preceding speech (the user is responding to this):
+\"\"\"{req.opponent_text}\"\"\"
+"""
+
     # Build context block from RAG
     context_block = "No additional context available."
     if rag_context:
@@ -211,7 +220,7 @@ Metadata:
 
 Context (from knowledge base):
 {context_block}
-
+{opponent_block}
 User's speech segment:
 \"\"\"{req.segment_text}\"\"\""""
 

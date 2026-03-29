@@ -97,6 +97,22 @@ export function useReview() {
     const completedFeedbacks: string[] = []
     const completedScores: Record<string, number | null>[] = []
 
+    // Build a map of preceding opponent text for each user segment.
+    // For each user entry in the transcript, find the closest preceding AI entry.
+    const transcript = results.transcript
+    const opponentTextForSegment: (string | null)[] = userSegments.map(
+      (userEntry) => {
+        const userIdx = transcript.indexOf(userEntry)
+        // Walk backwards from the user entry to find the preceding AI speech
+        for (let j = userIdx - 1; j >= 0; j--) {
+          if (transcript[j].speaker === "ai") {
+            return transcript[j].text
+          }
+        }
+        return null
+      }
+    )
+
     // Process segments sequentially
     for (let i = 0; i < userSegments.length; i++) {
       if (abortRef.current) break
@@ -121,6 +137,7 @@ export function useReview() {
             emotions: results.emotions,
             wpm: results.wordsPerMinute || null,
             timestamp: segment.timestamp,
+            opponent_text: opponentTextForSegment[i],
           }),
         })
 
