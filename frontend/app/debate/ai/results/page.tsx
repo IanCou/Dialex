@@ -490,6 +490,25 @@ export default function DebateResultsPage() {
           strengths: summary?.strengths ?? [],
           improvements: summary?.improvements ?? [],
           overall_assessment: summary?.overall_assessment ?? "",
+          // Full debate data for the debates collection
+          transcript: results.transcript.map((e) => ({
+            speaker: e.speaker,
+            text: e.text,
+            timestamp: e.timestamp,
+          })),
+          segment_reviews: segmentReviews.map((r) => ({
+            segment_index: r.segment_index,
+            overall_score: r.overall_score,
+            dimensions: r.dimensions,
+            strengths: r.strengths,
+            improvements: r.improvements,
+            summary: r.summary,
+          })),
+          gemini_summary: geminiSummary ?? null,
+          k2_summary: k2Summary ?? null,
+          argument_flow: argumentFlow ?? null,
+          emotions: results.emotions ?? [],
+          wpm: results.wordsPerMinute ?? null,
         }),
       })
         .then((res) => (res.ok ? res.json() : null))
@@ -506,7 +525,7 @@ export default function DebateResultsPage() {
           if (debateId) localStorage.removeItem(`dialex_saved_${debateId}`)
         })
     } catch { /* ignore */ }
-  }, [results, geminiSummary, k2Summary, isGeminiLoading, isK2Loading, hasSaved])
+  }, [results, geminiSummary, k2Summary, isGeminiLoading, isK2Loading, hasSaved, segmentReviews, argumentFlow])
 
   if (!mounted) return null
 

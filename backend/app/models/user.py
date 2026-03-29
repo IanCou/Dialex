@@ -45,6 +45,7 @@ class User:
         self.elo = elo
         self.wins = 0
         self.losses = 0
+        self.bio = ""
         self.debate_history = []
         self.created_at = datetime.utcnow()
 
@@ -72,6 +73,7 @@ class User:
         user.id = u["id"]
         user.wins = u.get("wins", 0)
         user.losses = u.get("losses", 0)
+        user.bio = u.get("bio", "")
         user.debate_history = u.get("debate_history", [])
         # Handle both isoformat strings (JSON) and datetime objects (Mongo)
         created_at = u.get("created_at")
@@ -92,6 +94,7 @@ class User:
             "elo": self.elo,
             "wins": self.wins,
             "losses": self.losses,
+            "bio": self.bio,
             "debate_history": self.debate_history,
             "created_at": self.created_at # Mongo handles datetime natively
         }
