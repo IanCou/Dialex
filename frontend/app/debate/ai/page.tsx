@@ -183,11 +183,13 @@ export default function AIDebatePage() {
     lastFeedback,
     isAnalyzing,
     intervention,
+    researchNotes,
     analyze,
     updateTranscript,
     startMonitoring,
     stopMonitoring,
     dismissIntervention,
+    research,
   } = useDebateAI({
     topic: currentTopic,
     userSide,
@@ -329,6 +331,7 @@ export default function AIDebatePage() {
             user_side: userSide,
             round_name: roundKey,
             difficulty,
+            research_context: researchNotes,
           }),
         })
 
@@ -393,7 +396,7 @@ export default function AIDebatePage() {
         audioRef.current = null
       }
     },
-    [transcript, currentTopic, userSide, difficulty, isGeneratingAI],
+    [transcript, currentTopic, userSide, difficulty, isGeneratingAI, researchNotes],
   )
 
   // ── Advance to next round ──
@@ -493,7 +496,9 @@ export default function AIDebatePage() {
     setTranscript([])
     ragSeed()
     startMonitoring()
-  }, [ragSeed, startMonitoring])
+    // Fire-and-forget: AI researches the topic in the background
+    research(currentTopic, userSide)
+  }, [ragSeed, startMonitoring, research, currentTopic, userSide])
 
   const handleEndDebate = useCallback(() => {
     stopRecording()

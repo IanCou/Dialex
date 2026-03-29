@@ -162,9 +162,16 @@ Return ONLY valid JSON, no markdown fences."""
         else:
             feedback = [NoteFeedback(**f) for f in raw_feedback]
 
+        # Gemini may return supporting_evidence as a string instead of a list
+        raw_arguments = data.get("arguments", [])
+        for arg in raw_arguments:
+            ev = arg.get("supporting_evidence", [])
+            if isinstance(ev, str):
+                arg["supporting_evidence"] = [ev] if ev else []
+
         return NoteAnalysisResponse(
             transcription=data.get("transcription", ""),
-            arguments=[ArgumentNote(**a) for a in data.get("arguments", [])],
+            arguments=[ArgumentNote(**a) for a in raw_arguments],
             feedback=feedback,
             overall_preparedness=data.get("overall_preparedness", "needs_more_prep"),
             summary=data.get("summary", "Could not generate assessment."),

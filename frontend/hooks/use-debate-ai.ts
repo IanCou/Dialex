@@ -37,6 +37,8 @@ export function useDebateAI({ topic, userSide }: UseDebateAIOptions) {
   const [lastFeedback, setLastFeedback] = useState<Feedback | null>(null)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [intervention, setIntervention] = useState<InterventionAlert | null>(null)
+  const [researchNotes, setResearchNotes] = useState<string | null>(null)
+  const [researchSources, setResearchSources] = useState<{ title: string; url: string }[]>([])
 
   const interventionTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const transcriptRef = useRef<TranscriptEntry[]>([])
@@ -121,15 +123,37 @@ export function useDebateAI({ topic, userSide }: UseDebateAIOptions) {
     setIntervention(null)
   }, [])
 
+  const research = useCallback(async (researchTopic: string, researchSide: string) => {
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/debate/research`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: researchTopic,
+          user_side: researchSide,
+        }),
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      if (data.research_notes) setResearchNotes(data.research_notes)
+      if (data.sources) setResearchSources(data.sources)
+    } catch {
+      // Silently fail — research is non-critical, AI will debate without it
+    }
+  }, [])
+
   return {
     tips,
     lastFeedback,
     isAnalyzing,
     intervention,
+    researchNotes,
+    researchSources,
     analyze,
     updateTranscript,
     startMonitoring,
     stopMonitoring,
     dismissIntervention,
+    research,
   }
 }
