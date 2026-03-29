@@ -7,7 +7,7 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'DebateArena - Master the Art of Debate',
+  title: 'Dialex - Master the Art of Debate',
   description: 'Compete in live debates against AI and other users. Track your ELO ranking, analyze your performance with AI, and master the art of persuasion.',
   generator: 'v0.app',
   icons: {

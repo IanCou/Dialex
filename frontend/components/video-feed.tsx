@@ -14,11 +14,13 @@ export interface VisualAnalysis {
 interface VideoFeedProps {
   isActive: boolean
   onAnalysis?: (analysis: VisualAnalysis) => void
+  onRecordingReady?: (blob: Blob) => void
+  audioStream?: MediaStream | null
   className?: string
   compact?: boolean
 }
 
-export function VideoFeed({ isActive, onAnalysis, className, compact = false }: VideoFeedProps) {
+export function VideoFeed({ isActive, onAnalysis, onRecordingReady, audioStream, className, compact = false }: VideoFeedProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -26,10 +28,53 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
   const analysisTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recordingChunksRef = useRef<Blob[]>([])
+  const onRecordingReadyRef = useRef(onRecordingReady)
+  onRecordingReadyRef.current = onRecordingReady
 
   const [status, setStatus] = useState<"idle" | "requesting" | "streaming" | "error">("idle")
   const [errorMsg, setErrorMsg] = useState("")
   const [isFullscreen, setIsFullscreen] = useState(false)
+
+  // When audioStream arrives after recording has started, restart MediaRecorder with audio
+  useEffect(() => {
+    if (!audioStream || !streamRef.current || !mediaRecorderRef.current) return
+    // Only restart if current recording has no audio tracks
+    const currentStream = mediaRecorderRef.current.stream
+    if (currentStream.getAudioTracks().length > 0) return
+
+    const recorder = mediaRecorderRef.current
+    if (recorder.state !== "inactive") {
+      recorder.stop()
+    }
+
+    const combinedStream = new MediaStream([
+      ...streamRef.current.getVideoTracks(),
+      ...audioStream.getAudioTracks(),
+    ])
+    const newRecorder = new MediaRecorder(combinedStream, {
+      mimeType: "video/webm; codecs=vp8,opus",
+    })
+    mediaRecorderRef.current = newRecorder
+
+    newRecorder.ondataavailable = async (event) => {
+      if (event.data.size > 0) {
+        recordingChunksRef.current.push(event.data)
+        if (socketRef.current?.readyState === WebSocket.OPEN) {
+          const buffer = await event.data.arrayBuffer()
+          socketRef.current.send(buffer)
+        }
+      }
+    }
+    newRecorder.onstop = () => {
+      if (recordingChunksRef.current.length > 0) {
+        const blob = new Blob(recordingChunksRef.current, { type: "video/webm" })
+        onRecordingReadyRef.current?.(blob)
+        recordingChunksRef.current = []
+      }
+    }
+    newRecorder.start(200)
+  }, [audioStream])
 
   // Drawing loop: mirrors the raw webcam frame, no annotations
   const drawFrame = useCallback(() => {
@@ -86,15 +131,33 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
       const socket = new WebSocket(`${wsBase}/stream`)
       socketRef.current = socket
 
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: 'video/webm; codecs=vp8',
-      })
+      // Combine video tracks with external audio tracks (if provided) for recording
+      const combinedStream = new MediaStream([
+        ...stream.getVideoTracks(),
+        ...(audioStream ? audioStream.getAudioTracks() : []),
+      ])
+      const hasAudio = combinedStream.getAudioTracks().length > 0
+      const mimeType = hasAudio ? "video/webm; codecs=vp8,opus" : "video/webm; codecs=vp8"
+      const mediaRecorder = new MediaRecorder(combinedStream, { mimeType })
       mediaRecorderRef.current = mediaRecorder
+      recordingChunksRef.current = []
 
       mediaRecorder.ondataavailable = async (event) => {
-        if (event.data.size > 0 && socket.readyState === WebSocket.OPEN) {
-          const buffer = await event.data.arrayBuffer()
-          socket.send(buffer)
+        if (event.data.size > 0) {
+          // Accumulate chunks for final recording blob
+          recordingChunksRef.current.push(event.data)
+          if (socket.readyState === WebSocket.OPEN) {
+            const buffer = await event.data.arrayBuffer()
+            socket.send(buffer)
+          }
+        }
+      }
+
+      mediaRecorder.onstop = () => {
+        if (recordingChunksRef.current.length > 0) {
+          const blob = new Blob(recordingChunksRef.current, { type: "video/webm" })
+          onRecordingReadyRef.current?.(blob)
+          recordingChunksRef.current = []
         }
       }
 

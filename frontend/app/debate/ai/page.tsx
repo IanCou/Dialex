@@ -141,6 +141,8 @@ export default function AIDebatePage() {
 
   // Keep a ref for the mic stream so Hume can tap into it
   const micStreamRef = useRef<MediaStream | null>(null)
+  const [micStream, setMicStream] = useState<MediaStream | null>(null)
+  const recordingBlobRef = useRef<Blob | null>(null)
 
   // RAG search
   const [ragQuery, setRagQuery] = useState("")
@@ -444,6 +446,7 @@ export default function AIDebatePage() {
         audio: { echoCancellation: true, noiseSuppression: true },
       })
       micStreamRef.current = stream
+      setMicStream(stream)
       humeStartCapture(stream)
     } catch {
       // Hume capture failed, continue without it
@@ -534,7 +537,28 @@ export default function AIDebatePage() {
     const userStr = localStorage.getItem("user")
     const userEmail = userStr ? JSON.parse(userStr)?.email ?? "" : ""
     localStorage.setItem(`dialex_debate_results_${userEmail}`, JSON.stringify(results))
-    router.push("/debate/ai/results")
+
+    // Upload recording for video analytics
+    // Wait briefly for the VideoFeed onstop callback to produce the blob
+    const uploadAndNavigate = async () => {
+      // Give MediaRecorder onstop time to fire (it's async after stop())
+      await new Promise((r) => setTimeout(r, 500))
+      const blob = recordingBlobRef.current
+      if (blob && blob.size > 0) {
+        const formData = new FormData()
+        formData.append("file", blob, `${debateId}.webm`)
+        formData.append("transcript_json", JSON.stringify(transcript))
+        fetch(`${BACKEND_URL}/api/debate/${debateId}/upload-recording`, {
+          method: "POST",
+          body: formData,
+        }).catch((err) => console.error("Recording upload failed:", err))
+        recordingBlobRef.current = null
+      }
+      router.push("/debate/ai/results")
+    }
+
+    setIsDebating(false)
+    uploadAndNavigate()
   }, [stopRecording, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
 
   const handleRagSearch = useCallback(
@@ -863,6 +887,8 @@ export default function AIDebatePage() {
                   <VideoFeed
                     isActive={isDebating}
                     onAnalysis={handleVisualAnalysis}
+                    onRecordingReady={(blob) => { recordingBlobRef.current = blob }}
+                    audioStream={micStream}
                     className="absolute inset-0 size-full object-cover"
                   />
                 </div>

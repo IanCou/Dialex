@@ -89,7 +89,7 @@ export default function LoginPage() {
           <div className="flex size-10 items-center justify-center rounded-lg bg-primary">
             <Mic className="size-6 text-primary-foreground" />
           </div>
-          <span className="text-2xl font-bold tracking-tight">DebateArena</span>
+          <span className="text-2xl font-bold tracking-tight">Dialex</span>
         </Link>
 
         <Card className="border-border bg-card">
@@ -147,7 +147,7 @@ export default function LoginPage() {
               <TabsContent value="register" className="mt-0">
                 <CardTitle className="mb-1 text-xl">Create account</CardTitle>
                 <CardDescription className="mb-6">
-                  Get started with DebateArena
+                  Get started with Dialex
                 </CardDescription>
                 <form onSubmit={handleRegister} className="space-y-4">
                   <div className="space-y-2">

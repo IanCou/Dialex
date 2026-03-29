@@ -28,6 +28,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookOpen,
+  Video,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -119,6 +120,21 @@ function ScoreBar({ label, score, color }: { label: string; score: number; color
           style={{ width: `${score}%`, backgroundColor: color }}
         />
       </div>
+    </div>
+  )
+}
+
+function RagContextBlock({ context }: { context: string[] }) {
+  if (context.length === 0) return null
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-[oklch(0.65_0.15_280)]">Evidence Context Used</div>
+      {context.map((doc, i) => (
+        <div key={i} className="flex items-start gap-1.5 text-xs">
+          <BookOpen className="size-3 shrink-0 mt-0.5 text-[oklch(0.65_0.15_280)]" />
+          <span className="text-muted-foreground line-clamp-2">{doc}</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -220,6 +236,9 @@ function SegmentCard({
               </div>
             )}
           </div>
+
+          {/* RAG Evidence Context */}
+          {review.rag_context && <RagContextBlock context={review.rag_context} />}
         </CardContent>
       )}
     </Card>
@@ -326,30 +345,15 @@ export default function DebateResultsPage() {
           .catch(() => {})
           .finally(() => { setIsGeminiLoading(false); cacheResults() })
 
-        // Fetch K2 summary
-        setIsK2Loading(true)
-        fetch(`${BACKEND_URL}/api/debate/summarize`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...JSON.parse(body), force_provider: "k2" }),
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data) {
-              k2Result = data as GeminiSummary
-              setK2Summary(k2Result)
-            }
-          })
-          .catch(() => {})
-          .finally(() => { setIsK2Loading(false); cacheResults() })
-
-        // Fetch argument flow (with its own cache)
-        const cachedFlow = localStorage.getItem(`dialex_flow_${debateId}`)
-        if (cachedFlow) {
-          try {
-            setArgumentFlow(JSON.parse(cachedFlow) as ArgumentFlowData)
-          } catch { /* fall through to fetch */ }
-        } else {
+        // Helper to fetch argument flow (called after K2 finishes to avoid rate-limit)
+        const fetchArgumentFlow = () => {
+          const cachedFlow = localStorage.getItem(`dialex_flow_${debateId}`)
+          if (cachedFlow) {
+            try {
+              setArgumentFlow(JSON.parse(cachedFlow) as ArgumentFlowData)
+              return
+            } catch { /* fall through to fetch */ }
+          }
           setIsFlowLoading(true)
           fetch(`${BACKEND_URL}/api/debate/argument-flow`, {
             method: "POST",
@@ -376,6 +380,28 @@ export default function DebateResultsPage() {
             .catch(() => {})
             .finally(() => setIsFlowLoading(false))
         }
+
+        // Fetch K2 summary, then start argument flow after it completes
+        // (K2 rate-limits concurrent requests)
+        setIsK2Loading(true)
+        fetch(`${BACKEND_URL}/api/debate/summarize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(body), force_provider: "k2" }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data) {
+              k2Result = data as GeminiSummary
+              setK2Summary(k2Result)
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            setIsK2Loading(false)
+            cacheResults()
+            fetchArgumentFlow()
+          })
       }
     } catch {
       // malformed data — just show empty
@@ -415,6 +441,7 @@ export default function DebateResultsPage() {
       results.difficulty,
       results.durationSeconds,
       results.wordsPerMinute,
+      results.emotions,
     )
   }, [results, startReview, setSegmentReviews, setReviewSummary])
 
@@ -471,6 +498,25 @@ export default function DebateResultsPage() {
           strengths: summary?.strengths ?? [],
           improvements: summary?.improvements ?? [],
           overall_assessment: summary?.overall_assessment ?? "",
+          // Full debate data for the debates collection
+          transcript: results.transcript.map((e) => ({
+            speaker: e.speaker,
+            text: e.text,
+            timestamp: e.timestamp,
+          })),
+          segment_reviews: segmentReviews.map((r) => ({
+            segment_index: r.segment_index,
+            overall_score: r.overall_score,
+            dimensions: r.dimensions,
+            strengths: r.strengths,
+            improvements: r.improvements,
+            summary: r.summary,
+          })),
+          gemini_summary: geminiSummary ?? null,
+          k2_summary: k2Summary ?? null,
+          argument_flow: argumentFlow ?? null,
+          emotions: results.emotions ?? [],
+          wpm: results.wordsPerMinute ?? null,
         }),
       })
         .then((res) => (res.ok ? res.json() : null))
@@ -487,7 +533,7 @@ export default function DebateResultsPage() {
           if (debateId) localStorage.removeItem(`dialex_saved_${debateId}`)
         })
     } catch { /* ignore */ }
-  }, [results, geminiSummary, k2Summary, isGeminiLoading, isK2Loading, hasSaved])
+  }, [results, geminiSummary, k2Summary, isGeminiLoading, isK2Loading, hasSaved, segmentReviews, argumentFlow])
 
   if (!mounted) return null
 
@@ -557,10 +603,18 @@ export default function DebateResultsPage() {
             )}
           </div>
         </div>
-        <Button onClick={() => router.push("/debate/ai")} className="shrink-0">
-          <RotateCcw className="mr-2 size-4" />
-          Debate Again
-        </Button>
+        <div className="flex items-center gap-3 shrink-0">
+          {results.debateId && (
+            <Button variant="outline" onClick={() => router.push(`/debate/${results.debateId}/review`)}>
+              <Video className="mr-2 size-4" />
+              Video Review
+            </Button>
+          )}
+          <Button onClick={() => router.push("/debate/ai")}>
+            <RotateCcw className="mr-2 size-4" />
+            Debate Again
+          </Button>
+        </div>
       </div>
 
       {/* Topic banner */}
