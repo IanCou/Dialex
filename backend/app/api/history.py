@@ -158,6 +158,32 @@ async def get_leaderboard():
     return {"leaderboard": result}
 
 
+@router.get("/export")
+async def export_all_data():
+    """Export all users and debate history as JSON for Hex analytics ingestion."""
+    users = await User.find_all()
+    all_debates = []
+    user_summaries = []
+
+    for u in users:
+        user_summaries.append({
+            "name": u.name,
+            "email": u.email,
+            "elo": u.elo,
+            "wins": u.wins,
+            "losses": u.losses,
+            "created_at": u.created_at,
+        })
+        for d in (u.debate_history or []):
+            all_debates.append({
+                **d,
+                "user_name": u.name,
+                "user_email": u.email,
+            })
+
+    return {"users": user_summaries, "debates": all_debates}
+
+
 @router.get("/user/{user_email}")
 async def get_user_stats(user_email: str):
     """Return a user's stats."""

@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Menu, X, Mic, Users, LayoutDashboard, History, Trophy, Settings, LogOut } from "lucide-react"
+import { Menu, X, Mic, Users, LayoutDashboard, History, Trophy, Settings, LogOut, BarChart3 } from "lucide-react"
 import { useState, useEffect } from "react"
 
 const navLinks = [
@@ -21,6 +21,7 @@ const navLinks = [
   { href: "/debate/live", label: "Live Arena", icon: Users },
   { href: "/history", label: "History", icon: History },
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
+  { href: "/global-stats", label: "Global Stats", icon: BarChart3 },
 ]
 
 function getRank(elo: number): string {
