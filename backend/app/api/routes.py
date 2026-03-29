@@ -1,13 +1,15 @@
 from fastapi import APIRouter
-from app.api import transcribe, debate, rag, tts, hume
+from app.api import transcribe, debate, rag, tts, hume, auth, notes
 
 router = APIRouter()
 
+router.include_router(auth.router)
 router.include_router(transcribe.router, tags=["transcription"])
 router.include_router(debate.router)
 router.include_router(rag.router)
 router.include_router(tts.router)
 router.include_router(hume.router)
+router.include_router(notes.router)
 
 
 @router.get("/")

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "6229494078369807473",
+    "name": "Test User",
+    "email": "test@test.com",
+    "hashed_password": "pw",
+    "elo": 1200,
+    "created_at": "2026-03-29T01:33:58.981706"
+  },
+  {
+    "id": "-3351621688765657568",
+    "name": "Ian Coutinho",
+    "email": "onceiwaslol123@protonmail.com",
+    "hashed_password": "password",
+    "elo": 1200,
+    "created_at": "2026-03-29T01:34:31.289460"
+  }
+]
