@@ -350,9 +350,13 @@ async def upload_recording(
         try:
             entries = json.loads(transcript_json)
             from app.models.debate import TranscriptChunk
+            # Subtract 1.5 seconds from timestamps to account for
+            # transcription delay (speech happens before the server
+            # receives the final transcript result).
+            TRANSCRIPTION_DELAY_MS = 1500
             chunks = []
             for entry in entries:
-                ts_ms = int(entry.get("timestamp", 0)) * 1000
+                ts_ms = max(0, int(entry.get("timestamp", 0)) * 1000 - TRANSCRIPTION_DELAY_MS)
                 chunks.append(TranscriptChunk(
                     start_ms=ts_ms,
                     end_ms=ts_ms + 10000,

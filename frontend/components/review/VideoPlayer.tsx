@@ -162,14 +162,16 @@ export function VideoPlayer({ url, feedbackItems, onTimeUpdate, onSeek, onSeekRe
             <Button size="icon" variant="ghost" onClick={() => videoRef.current && (videoRef.current.currentTime = 0)} className="hover:bg-accent">
               <RotateCcw className="size-5" />
             </Button>
-            <div className="text-sm font-mono text-muted-foreground ml-2">
-              {formatTime(currentTime)} / {formatTime(duration)}
-            </div>
           </div>
 
-          <Button size="icon" variant="ghost" onClick={() => setIsMuted(!isMuted)} className="hover:bg-accent">
-            {isMuted ? <VolumeX className="size-5 text-destructive" /> : <Volume2 className="size-5" />}
-          </Button>
+          <div className="flex items-center gap-3">
+            <div className="text-sm font-mono text-muted-foreground mr-1">
+              {formatTime(currentTime)} / {formatTime(duration)}
+            </div>
+            <Button size="icon" variant="ghost" onClick={() => setIsMuted(!isMuted)} className="hover:bg-accent">
+              {isMuted ? <VolumeX className="size-5 text-destructive" /> : <Volume2 className="size-5" />}
+            </Button>
+          </div>
         </div>
       </div>
     </div>
