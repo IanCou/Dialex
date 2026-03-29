@@ -24,6 +24,39 @@ export function useTranscription(options: UseTranscriptionOptions = {}) {
   const optionsRef = useRef(options)
   optionsRef.current = options
 
+  // Resolvers for waitForComplete()
+  const completeResolversRef = useRef<Array<() => void>>([])
+
+  const resolveAllComplete = useCallback(() => {
+    for (const resolve of completeResolversRef.current) {
+      resolve()
+    }
+    completeResolversRef.current = []
+  }, [])
+
+  /**
+   * Returns a promise that resolves when the current recording session
+   * has fully completed (final transcript received and WS closed).
+   * If not recording, resolves immediately.
+   * Has a safety timeout of 5 seconds.
+   */
+  const waitForComplete = useCallback((): Promise<void> => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      return Promise.resolve()
+    }
+    return new Promise<void>((resolve) => {
+      completeResolversRef.current.push(resolve)
+      // Safety timeout — don't wait forever
+      setTimeout(() => {
+        const idx = completeResolversRef.current.indexOf(resolve)
+        if (idx !== -1) {
+          completeResolversRef.current.splice(idx, 1)
+          resolve()
+        }
+      }, 5000)
+    })
+  }, [])
+
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.stop()
@@ -99,6 +132,8 @@ export function useTranscription(options: UseTranscriptionOptions = {}) {
               wsRef.current.close()
             }
             wsRef.current = null
+            // Signal that the recording is fully done
+            resolveAllComplete()
           } else {
             setInterimText(data.text)
           }
@@ -107,6 +142,7 @@ export function useTranscription(options: UseTranscriptionOptions = {}) {
           setError(msg)
           optionsRef.current.onError?.(msg)
           stopRecording()
+          resolveAllComplete()
         }
       } catch {
         // Ignore malformed messages
@@ -118,12 +154,14 @@ export function useTranscription(options: UseTranscriptionOptions = {}) {
       setError(msg)
       optionsRef.current.onError?.(msg)
       stopRecording()
+      resolveAllComplete()
     }
 
     ws.onclose = () => {
       setIsRecording(false)
+      resolveAllComplete()
     }
-  }, [isRecording, stopRecording])
+  }, [isRecording, stopRecording, resolveAllComplete])
 
   return {
     isRecording,
@@ -131,5 +169,6 @@ export function useTranscription(options: UseTranscriptionOptions = {}) {
     error,
     startRecording,
     stopRecording,
+    waitForComplete,
   }
 }

@@ -27,8 +27,6 @@ import {
   Flag,
   Search,
   BookOpen,
-  AlertTriangle,
-  X,
   Loader2,
   Volume2,
   Timer,
@@ -107,6 +105,7 @@ export default function AIDebatePage() {
 
   // Audio playback for AI TTS
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioResolveRef = useRef<(() => void) | null>(null)
 
   // Video / visual analysis
   const liveVisualRef = useRef<VisualAnalysis | null>(null)
@@ -150,32 +149,16 @@ export default function AIDebatePage() {
 
   const currentRound = DEBATE_ROUNDS[currentRoundIndex] ?? null
 
-  // Debate AI integration (Gemini tips + intervention monitor)
+  // Debate AI integration (Gemini tips only — POI/intervention removed)
   const {
     tips: aiTips,
     lastFeedback,
     isAnalyzing,
-    intervention,
     analyze,
-    updateTranscript,
-    startMonitoring,
-    stopMonitoring,
-    dismissIntervention,
   } = useDebateAI({
     topic: currentTopic,
     userSide,
   })
-
-  // Keep the intervention monitor's transcript ref in sync
-  useEffect(() => {
-    updateTranscript(
-      transcript.map((e) => ({
-        speaker: e.speaker,
-        text: e.text,
-        timestamp: e.timestamp,
-      })),
-    )
-  }, [transcript, updateTranscript])
 
   // Transcription (ElevenLabs via backend)
   const {
@@ -183,6 +166,7 @@ export default function AIDebatePage() {
     error: transcriptionError,
     startRecording,
     stopRecording,
+    waitForComplete,
   } = useTranscription({
     onFinalTranscript: (text) => {
       setTranscript((prev) => {
@@ -336,12 +320,15 @@ export default function AIDebatePage() {
         audioRef.current = audio
 
         await new Promise<void>((resolve) => {
+          audioResolveRef.current = resolve
           audio.onended = () => {
             URL.revokeObjectURL(audioUrl)
+            audioResolveRef.current = null
             resolve()
           }
           audio.onerror = () => {
             URL.revokeObjectURL(audioUrl)
+            audioResolveRef.current = null
             resolve()
           }
           audio.play()
@@ -435,15 +422,15 @@ export default function AIDebatePage() {
     }
   }, [isSpeaking, stopRecording, humeStopCapture])
 
-  // ── End user turn (stop mic, advance to AI) ──
+  // ── End user turn (stop mic, wait for transcript, then advance to AI) ──
 
-  const handleEndTurn = useCallback(() => {
+  const handleEndTurn = useCallback(async () => {
     handleStopSpeaking()
-    // Small delay to let final transcript arrive before advancing
-    setTimeout(() => {
-      advanceRound()
-    }, 1500)
-  }, [handleStopSpeaking, advanceRound])
+    // Wait for the final transcript to actually arrive before advancing
+    // This prevents the AI speech from being inserted before the user's last words
+    await waitForComplete()
+    advanceRound()
+  }, [handleStopSpeaking, waitForComplete, advanceRound])
 
   // ── Skip AI speech ──
 
@@ -451,6 +438,11 @@ export default function AIDebatePage() {
     if (audioRef.current) {
       audioRef.current.pause()
       audioRef.current = null
+    }
+    // Resolve the pending audio promise so advanceRound can continue
+    if (audioResolveRef.current) {
+      audioResolveRef.current()
+      audioResolveRef.current = null
     }
     setIsAISpeaking(false)
     setIsGeneratingAI(false)
@@ -465,12 +457,10 @@ export default function AIDebatePage() {
     setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
     setTranscript([])
     ragSeed()
-    startMonitoring()
-  }, [ragSeed, startMonitoring])
+  }, [ragSeed])
 
   const handleEndDebate = useCallback(() => {
     stopRecording()
-    stopMonitoring()
     humeStopCapture()
     if (audioRef.current) {
       audioRef.current.pause()
@@ -489,11 +479,10 @@ export default function AIDebatePage() {
       wordsPerMinute: humeWpm,
       emotions: humeEmotions,
       transcript,
-      visualAnalysis: liveVisualRef.current,
     }
     localStorage.setItem("dialex_debate_results", JSON.stringify(results))
     router.push("/debate/ai/results")
-  }, [stopRecording, stopMonitoring, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
+  }, [stopRecording, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
 
   const handleRagSearch = useCallback(
     (e: React.FormEvent) => {
@@ -515,53 +504,6 @@ export default function AIDebatePage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Intervention Alert (POO / POI) */}
-      {intervention && (
-        <div className="fixed left-1/2 top-6 z-50 w-full max-w-lg -translate-x-1/2 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div
-            className={cn(
-              "flex items-start gap-3 rounded-xl border-2 p-4 shadow-2xl backdrop-blur-sm",
-              intervention.alert_type === "poo"
-                ? "border-destructive/60 bg-destructive/10"
-                : "border-[oklch(0.75_0.15_45)]/60 bg-[oklch(0.75_0.15_45)]/10",
-            )}
-          >
-            <AlertTriangle
-              className={cn(
-                "mt-0.5 size-6 shrink-0",
-                intervention.alert_type === "poo"
-                  ? "text-destructive"
-                  : "text-[oklch(0.75_0.15_45)]",
-              )}
-            />
-            <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <span className="font-bold">
-                  {intervention.alert_type === "poo"
-                    ? "Point of Order!"
-                    : "Point of Information!"}
-                </span>
-                <Badge
-                  variant="outline"
-                  className={
-                    intervention.alert_type === "poo"
-                      ? "border-destructive text-destructive"
-                      : "border-[oklch(0.75_0.15_45)] text-[oklch(0.75_0.15_45)]"
-                  }
-                >
-                  {intervention.alert_type.toUpperCase()}
-                </Badge>
-              </div>
-              <p className="mt-1 text-sm text-muted-foreground">{intervention.reason}</p>
-              <p className="mt-2 text-sm font-medium">{intervention.suggestion}</p>
-            </div>
-            <Button variant="ghost" size="icon" className="shrink-0" onClick={dismissIntervention}>
-              <X className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
-
       {/* Header */}
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

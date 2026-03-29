@@ -180,105 +180,103 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
   }, [stopStream])
 
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
-      {/* Video / canvas area */}
-      <div
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-xl border border-border bg-black",
+        isFullscreen ? "fixed inset-4 z-50" : "w-full h-full",
+        className
+      )}
+    >
+      {/* Hidden video element (source for canvas) */}
+      <video
+        ref={videoRef}
+        className="absolute inset-0 h-full w-full object-cover opacity-0 pointer-events-none"
+        playsInline
+        muted
+      />
+
+      {/* Canvas — shows mirrored webcam, no overlays */}
+      <canvas
+        ref={canvasRef}
         className={cn(
-          "relative overflow-hidden rounded-xl border border-border bg-black",
-          isFullscreen ? "fixed inset-4 z-50" : "aspect-video"
+          "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
+          status === "streaming" ? "opacity-100" : "opacity-0"
         )}
-      >
-        {/* Hidden video element (source for canvas) */}
-        <video
-          ref={videoRef}
-          className="absolute inset-0 h-full w-full object-cover opacity-0 pointer-events-none"
-          playsInline
-          muted
-        />
+      />
 
-        {/* Canvas — shows mirrored webcam, no overlays */}
-        <canvas
-          ref={canvasRef}
-          className={cn(
-            "absolute inset-0 h-full w-full object-cover transition-opacity duration-300",
-            status === "streaming" ? "opacity-100" : "opacity-0"
+      {/* Idle / requesting / error states */}
+      {status !== "streaming" && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
+          {status === "idle" && (
+            <>
+              <div className="flex size-16 items-center justify-center rounded-full bg-secondary/80">
+                <Camera className="size-8 text-muted-foreground" />
+              </div>
+              <div>
+                <p className="font-medium">Enable Camera</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Allow AI vision analysis of your gestures and expressions
+                </p>
+              </div>
+              <Button onClick={startStream} size="sm">
+                <Camera className="mr-2 size-4" />
+                Start Camera
+              </Button>
+            </>
           )}
-        />
 
-        {/* Idle / requesting / error states */}
-        {status !== "streaming" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
-            {status === "idle" && (
-              <>
-                <div className="flex size-16 items-center justify-center rounded-full bg-secondary/80">
-                  <Camera className="size-8 text-muted-foreground" />
-                </div>
-                <div>
-                  <p className="font-medium">Enable Camera</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Allow AI vision analysis of your gestures and expressions
-                  </p>
-                </div>
-                <Button onClick={startStream} size="sm">
-                  <Camera className="mr-2 size-4" />
-                  Start Camera
-                </Button>
-              </>
-            )}
+          {status === "requesting" && (
+            <>
+              <Loader2 className="size-10 animate-spin text-accent" />
+              <p className="text-sm text-muted-foreground">Requesting camera access…</p>
+            </>
+          )}
 
-            {status === "requesting" && (
-              <>
-                <Loader2 className="size-10 animate-spin text-accent" />
-                <p className="text-sm text-muted-foreground">Requesting camera access…</p>
-              </>
-            )}
+          {status === "error" && (
+            <>
+              <div className="flex size-16 items-center justify-center rounded-full bg-destructive/10">
+                <AlertTriangle className="size-8 text-destructive" />
+              </div>
+              <div>
+                <p className="font-medium text-destructive">Camera Error</p>
+                <p className="mt-1 text-sm text-muted-foreground">{errorMsg}</p>
+              </div>
+              <Button onClick={startStream} variant="outline" size="sm">
+                Retry
+              </Button>
+            </>
+          )}
+        </div>
+      )}
 
-            {status === "error" && (
-              <>
-                <div className="flex size-16 items-center justify-center rounded-full bg-destructive/10">
-                  <AlertTriangle className="size-8 text-destructive" />
-                </div>
-                <div>
-                  <p className="font-medium text-destructive">Camera Error</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{errorMsg}</p>
-                </div>
-                <Button onClick={startStream} variant="outline" size="sm">
-                  Retry
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* Controls overlay (top-right) when streaming */}
-        {status === "streaming" && (
-          <div className="absolute right-2 top-2 flex gap-1">
-            <button
-              onClick={() => setIsFullscreen((v) => !v)}
-              className="flex size-7 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/70 transition-colors"
-              title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            >
-              {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-            </button>
-            <button
-              onClick={stopStream}
-              className="flex size-7 items-center justify-center rounded-md bg-black/50 text-white hover:bg-red-600/80 transition-colors"
-              title="Stop camera"
-            >
-              <CameraOff className="size-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Fullscreen backdrop close */}
-        {isFullscreen && (
+      {/* Controls overlay (top-right) when streaming */}
+      {status === "streaming" && (
+        <div className="absolute right-2 top-2 flex gap-1">
           <button
-            onClick={() => setIsFullscreen(false)}
-            className="absolute inset-0 -z-10"
-            aria-label="Close fullscreen"
-          />
-        )}
-      </div>
+            onClick={() => setIsFullscreen((v) => !v)}
+            className="flex size-7 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/70 transition-colors"
+            title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          >
+            {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
+          <button
+            onClick={stopStream}
+            className="flex size-7 items-center justify-center rounded-md bg-black/50 text-white hover:bg-red-600/80 transition-colors"
+            title="Stop camera"
+          >
+            <CameraOff className="size-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Fullscreen backdrop close */}
+      {isFullscreen && (
+        <button
+          onClick={() => setIsFullscreen(false)}
+          className="absolute inset-0 -z-10"
+          aria-label="Close fullscreen"
+        />
+      )}
     </div>
   )
 }
