@@ -29,7 +29,39 @@ def _get_client():
     return genai.Client(api_key=settings.GEMINI_API_KEY)
 
 
+# ── RAG helper ───────────────────────────────────────────────────────────────
+
+def _query_rag_context(query_text: str, topic: str, n_results: int = 5) -> List[str]:
+    """Query ChromaDB for relevant context. Returns empty list on failure."""
+    try:
+        collection = _get_collection()
+        doc_count = collection.count()
+        if doc_count == 0:
+            return []
+
+        query = f"{topic}: {query_text[:500]}"
+        results = collection.query(
+            query_texts=[query],
+            n_results=min(n_results, doc_count),
+        )
+
+        if results and results["documents"]:
+            docs = results["documents"][0]
+            logger.info("RAG returned %d context documents for review", len(docs))
+            return docs
+    except Exception as exc:
+        logger.debug("RAG context query error (non-critical): %s", exc)
+
+    return []
+
+
 # ── Schemas ──────────────────────────────────────────────────────────────────
+
+class EmotionEntry(BaseModel):
+    name: str
+    value: float
+    color: str
+
 
 class SegmentReviewRequest(BaseModel):
     segment_text: str
@@ -39,6 +71,9 @@ class SegmentReviewRequest(BaseModel):
     user_side: str  # "for" or "against"
     difficulty: str
     preceding_context: Optional[str] = None  # previous transcript context
+    emotions: List[EmotionEntry] = []
+    wpm: Optional[float] = None
+    opponent_text: Optional[str] = None  # preceding opponent speech
 
 
 class DimensionScore(BaseModel):
@@ -54,6 +89,7 @@ class SegmentReviewResponse(BaseModel):
     strengths: List[str]
     improvements: List[str]
     summary: str
+    rag_context: List[str] = []
 
 
 class SummaryRequest(BaseModel):
@@ -74,24 +110,6 @@ class FinalSummaryResponse(BaseModel):
     recommendations: List[str]
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
-
-def _fetch_rag_context(query: str, n_results: int = 3) -> str:
-    """Pull relevant evidence from ChromaDB for the review prompt."""
-    try:
-        collection = _get_collection()
-        if collection.count() == 0:
-            return ""
-        results = collection.query(query_texts=[query], n_results=min(n_results, 10))
-        if results and results["documents"] and results["documents"][0]:
-            return "\n".join(
-                f"- {doc}" for doc in results["documents"][0]
-            )
-    except Exception as exc:
-        logger.debug("RAG context fetch failed (non-critical): %s", exc)
-    return ""
-
-
 DIMENSION_NAMES = [
     "Argument Strength",
     "Evidence & Examples",
@@ -110,16 +128,37 @@ async def review_segment(req: SegmentReviewRequest):
     Review a single user speech segment with RAG context + Gemini analysis.
     Scores on 6 dimensions.
     """
-    # Fetch RAG evidence relevant to this segment
-    rag_context = _fetch_rag_context(f"{req.topic}: {req.segment_text}")
+    # Query RAG for relevant evidence
+    rag_context = _query_rag_context(req.segment_text, req.topic)
+
+    # Build metadata block
+    metadata_lines = [
+        f"Segment {req.segment_index + 1} of {req.total_segments}",
+    ]
+    if req.wpm is not None and req.wpm > 0:
+        metadata_lines.append(f"Speaking pace: {req.wpm:.0f} WPM")
+    if req.emotions:
+        emotion_str = ", ".join(f"{e.name}: {e.value:.0f}%" for e in req.emotions)
+        metadata_lines.append(f"Detected emotions: {emotion_str}")
 
     context_block = ""
     if req.preceding_context:
         context_block = f"\n\nPreceding debate context:\n{req.preceding_context}"
 
+    opponent_block = ""
+    if req.opponent_text:
+        opponent_block = (
+            f'\n\nOpponent\'s preceding speech (the user is responding to this):\n'
+            f'"""{req.opponent_text}"""'
+        )
+
     rag_block = ""
     if rag_context:
-        rag_block = f"\n\nRelevant evidence from knowledge base:\n{rag_context}"
+        context_items = "\n".join(f"  {i+1}. {doc}" for i, doc in enumerate(rag_context))
+        rag_block = (
+            f"\n\nRelevant evidence from knowledge base (use when evaluating "
+            f"the user's evidence usage and argument strength):\n{context_items}"
+        )
 
     prompt = f"""You are an expert debate coach reviewing a student's speech segment.
 
@@ -128,8 +167,9 @@ IMPORTANT: Use gender-neutral language in all feedback. Use "they/them/their" or
 Debate topic: "{req.topic}"
 Student is arguing: {req.user_side}
 Difficulty level: {req.difficulty}
-Segment {req.segment_index + 1} of {req.total_segments}
+{chr(10).join(metadata_lines)}
 {context_block}
+{opponent_block}
 {rag_block}
 
 Student's speech segment:
@@ -189,6 +229,7 @@ Respond with ONLY valid JSON in this exact format (no markdown, no extra text):
             strengths=data.get("strengths", []),
             improvements=data.get("improvements", []),
             summary=data.get("summary", ""),
+            rag_context=rag_context,
         )
 
     except json.JSONDecodeError as exc:

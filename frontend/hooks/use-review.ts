@@ -20,6 +20,7 @@ export interface SegmentReview {
   strengths: string[]
   improvements: string[]
   summary: string
+  rag_context: string[]
 }
 
 export interface FinalSummary {
@@ -29,6 +30,12 @@ export interface FinalSummary {
   strengths: string[]
   improvements: string[]
   recommendations: string[]
+}
+
+interface Emotion {
+  name: string
+  value: number
+  color: string
 }
 
 interface TranscriptEntry {
@@ -58,6 +65,7 @@ export function useReview() {
       difficulty: string,
       durationSeconds?: number,
       wpm?: number,
+      emotions?: Emotion[],
     ) => {
       // Extract only user segments
       const userSegments = transcript.filter((e) => e.speaker === "user")
@@ -84,6 +92,16 @@ export function useReview() {
           .map((e) => `${e.speaker === "user" ? "You" : "AI"}: ${e.text}`)
           .join("\n")
 
+        // Find the closest preceding AI speech for opponent context
+        let opponentText: string | null = null
+        const userIdx = transcript.indexOf(userSegments[i])
+        for (let j = userIdx - 1; j >= 0; j--) {
+          if (transcript[j].speaker === "ai") {
+            opponentText = transcript[j].text
+            break
+          }
+        }
+
         try {
           const res = await fetch(`${BACKEND_URL}/api/review/segment`, {
             method: "POST",
@@ -96,11 +114,23 @@ export function useReview() {
               user_side: userSide,
               difficulty,
               preceding_context: preceding || null,
+              emotions: emotions ?? [],
+              wpm: wpm ?? null,
+              opponent_text: opponentText,
             }),
           })
 
           if (res.ok) {
-            const review = (await res.json()) as SegmentReview
+            const data = await res.json()
+            const review: SegmentReview = {
+              segment_index: data.segment_index,
+              overall_score: data.overall_score,
+              dimensions: data.dimensions,
+              strengths: data.strengths,
+              improvements: data.improvements,
+              summary: data.summary,
+              rag_context: data.rag_context ?? [],
+            }
             reviews.push(review)
             setSegmentReviews((prev) => [...prev, review])
           }

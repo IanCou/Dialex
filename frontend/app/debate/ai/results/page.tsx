@@ -123,6 +123,21 @@ function ScoreBar({ label, score, color }: { label: string; score: number; color
   )
 }
 
+function RagContextBlock({ context }: { context: string[] }) {
+  if (context.length === 0) return null
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-[oklch(0.65_0.15_280)]">Evidence Context Used</div>
+      {context.map((doc, i) => (
+        <div key={i} className="flex items-start gap-1.5 text-xs">
+          <BookOpen className="size-3 shrink-0 mt-0.5 text-[oklch(0.65_0.15_280)]" />
+          <span className="text-muted-foreground line-clamp-2">{doc}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function SegmentCard({
   review,
   index,
@@ -220,6 +235,9 @@ function SegmentCard({
               </div>
             )}
           </div>
+
+          {/* RAG Evidence Context */}
+          {review.rag_context && <RagContextBlock context={review.rag_context} />}
         </CardContent>
       )}
     </Card>
@@ -415,6 +433,7 @@ export default function DebateResultsPage() {
       results.difficulty,
       results.durationSeconds,
       results.wordsPerMinute,
+      results.emotions,
     )
   }, [results, startReview, setSegmentReviews, setReviewSummary])
 
