@@ -23,6 +23,7 @@ class UserResponse(BaseModel):
     wins: int
     losses: int
     draws: int
+    debate_history: list
     created_at: datetime
 
 
