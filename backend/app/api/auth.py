@@ -26,6 +26,7 @@ async def register(data: UserCreate):
         wins=user.wins,
         losses=user.losses,
         draws=user.draws,
+        debate_history=user.debate_history,
         created_at=user.created_at,
     )
 
@@ -47,5 +48,6 @@ async def login(data: UserLogin):
         wins=user.wins,
         losses=user.losses,
         draws=user.draws,
+        debate_history=user.debate_history,
         created_at=user.created_at,
     )

@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     K2_API_KEY: str = ""
     LAVA_API_KEY: str = ""
 
+    # Video recordings storage
+    VIDEO_STORAGE_PATH: str = "./recordings"
+
     @property
     def allowed_origins_list(self) -> List[str]:
         return [s.strip() for s in self.ALLOWED_ORIGINS.split(",") if s.strip()]

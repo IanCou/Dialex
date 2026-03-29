@@ -44,8 +44,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000"
+import { getBackendUrl } from "@/lib/config"
+
+const BACKEND_URL = getBackendUrl()
 
 const topics = [
   "Artificial Intelligence should be strictly regulated by governments",
@@ -113,6 +114,13 @@ export default function AIDebatePage() {
 
   // Video / visual analysis
   const liveVisualRef = useRef<VisualAnalysis | null>(null)
+
+  // Video recording for analytics
+  const [debateId] = useState(() => crypto.randomUUID())
+  const videoRecorderRef = useRef<MediaRecorder | null>(null)
+  const videoChunksRef = useRef<Blob[]>([])
+  const recordingStartTimeRef = useRef<number>(0) // Date.now() when recorder starts
+  const debateStartTimeRef = useRef<number>(0)     // Date.now() when debate starts
 
   // Ref for interim text so Hume callback can read it asynchronously
   const interimTextRef = useRef("")
@@ -298,6 +306,47 @@ export default function AIDebatePage() {
 
   const handleVisualAnalysis = useCallback((analysis: VisualAnalysis) => {
     liveVisualRef.current = analysis
+  }, [])
+
+  // Handle webcam stream ready — start recording for video analytics
+  const handleStreamReady = useCallback((stream: MediaStream) => {
+    try {
+      // Combine video stream with audio so playback has sound
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+        .then((audioStream) => {
+          const combinedStream = new MediaStream([
+            ...stream.getVideoTracks(),
+            ...audioStream.getAudioTracks(),
+          ])
+          const recorder = new MediaRecorder(combinedStream, {
+            mimeType: "video/webm; codecs=vp8,opus",
+          })
+          recorder.ondataavailable = (e) => {
+            if (e.data.size > 0) {
+              videoChunksRef.current.push(e.data)
+            }
+          }
+          recorder.start(1000)
+          videoRecorderRef.current = recorder
+          recordingStartTimeRef.current = Date.now()
+        })
+        .catch(() => {
+          // Fallback to video-only if audio permission denied
+          const recorder = new MediaRecorder(stream, {
+            mimeType: "video/webm; codecs=vp8",
+          })
+          recorder.ondataavailable = (e) => {
+            if (e.data.size > 0) {
+              videoChunksRef.current.push(e.data)
+            }
+          }
+          recorder.start(1000)
+          videoRecorderRef.current = recorder
+          recordingStartTimeRef.current = Date.now()
+        })
+    } catch (err) {
+      console.error("Failed to start video recorder:", err)
+    }
   }, [])
 
   // Auto-scroll transcript
@@ -514,6 +563,7 @@ export default function AIDebatePage() {
   const handleStartDebate = useCallback(() => {
     setIsDebating(true)
     setElapsedTime(0)
+    debateStartTimeRef.current = Date.now()
     setCurrentRoundIndex(0)
     setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
     setTranscript([])
@@ -543,10 +593,51 @@ export default function AIDebatePage() {
       wordsPerMinute: humeWpm,
       emotions: humeEmotions,
       transcript,
+      debateId,
     }
     localStorage.setItem("dialex_debate_results", JSON.stringify(results))
-    router.push("/debate/ai/results")
-  }, [stopRecording, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
+
+    // Upload video recording for analytics pipeline
+    const finalizeDebate = async () => {
+      if (videoRecorderRef.current && videoRecorderRef.current.state !== "inactive") {
+        await new Promise<void>((resolve) => {
+          if (!videoRecorderRef.current) return resolve()
+          videoRecorderRef.current.onstop = async () => {
+            const blob = new Blob(videoChunksRef.current, { type: "video/webm" })
+            if (blob.size > 0) {
+              const formData = new FormData()
+              formData.append("file", blob, `debate_${debateId}.webm`)
+              // Send transcript alongside video so analytics has context
+              // Compute offset between debate start and recording start
+              // so timestamps are relative to the video's actual start
+              const offsetMs = debateStartTimeRef.current - recordingStartTimeRef.current
+              const offsetSec = Math.max(0, offsetMs / 1000)
+              const transcriptData = transcriptRef.current.map((e) => ({
+                speaker: e.speaker,
+                text: e.text,
+                timestamp: Math.round(e.timestamp + offsetSec),
+              }))
+              formData.append("transcript_json", JSON.stringify(transcriptData))
+              try {
+                await fetch(`${BACKEND_URL}/api/debate/${debateId}/upload-recording`, {
+                  method: "POST",
+                  body: formData,
+                })
+              } catch (err) {
+                console.error("Failed to upload recording:", err)
+              }
+            }
+            videoChunksRef.current = []
+            resolve()
+          }
+          videoRecorderRef.current.stop()
+        })
+      }
+      router.push("/debate/ai/results")
+    }
+
+    finalizeDebate()
+  }, [stopRecording, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, debateId, router])
 
   const handleRagSearch = useCallback(
     (e: React.FormEvent) => {
@@ -896,6 +987,7 @@ export default function AIDebatePage() {
                   <VideoFeed
                     isActive={isDebating}
                     onAnalysis={handleVisualAnalysis}
+                    onStreamReady={handleStreamReady}
                     className="absolute inset-0 size-full object-cover"
                   />
                 </div>

@@ -14,11 +14,12 @@ export interface VisualAnalysis {
 interface VideoFeedProps {
   isActive: boolean
   onAnalysis?: (analysis: VisualAnalysis) => void
+  onStreamReady?: (stream: MediaStream) => void
   className?: string
   compact?: boolean
 }
 
-export function VideoFeed({ isActive, onAnalysis, className, compact = false }: VideoFeedProps) {
+export function VideoFeed({ isActive, onAnalysis, onStreamReady, className, compact = false }: VideoFeedProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -76,13 +77,15 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
         audio: false,
       })
       streamRef.current = stream
+      onStreamReady?.(stream)
       if (videoRef.current) {
         videoRef.current.srcObject = stream
         await videoRef.current.play()
       }
 
       // Initialize WebSocket connected to the /stream endpoint
-      const socket = new WebSocket('ws://localhost:8000/stream')
+      const { getBackendWsUrl } = await import("@/lib/config")
+      const socket = new WebSocket(`${getBackendWsUrl()}/stream`)
       socketRef.current = socket
 
       const mediaRecorder = new MediaRecorder(stream, {
