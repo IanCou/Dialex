@@ -24,14 +24,20 @@ SYSTEM_PROMPT = (
     "Use the transcript and metadata to provide feedback to the user on how to "
     "improve on their debate skills. The provided context may provide helpful info "
     "to provide better assistance to the user. "
-    "Additionally, at the end of your response score this segment of the user's "
-    "debate in the following format scoring each topic from 0 - 100: "
-    "Argumentation - xxx, Rebuttals - xxx, Clarity - xxx, Evidence - xxx, Delivery - xxx, Structure - xxx. "
-    "If one of the topic is not applicable to this segment, simply score it as NA."
+    "\n\n"
+    "IMPORTANT FORMATTING RULES:\n"
+    "1. Keep your feedback CONCISE — 3 to 5 short bullet points maximum. No lengthy paragraphs.\n"
+    "2. Each bullet should be one actionable sentence.\n"
+    "3. You MUST score ALL six categories. Only use NA if the segment is completely "
+    "silent or empty. Even a brief opening statement can be scored on all dimensions — "
+    "score based on what IS present, not what is missing.\n"
+    "4. At the very end of your response, on a single line, output scores in EXACTLY this format:\n"
+    "Argumentation - XX, Rebuttals - XX, Clarity - XX, Evidence - XX, Delivery - XX, Structure - XX\n"
+    "where XX is a number from 0 to 100. Do NOT put scores on separate lines."
 )
 
 SCORE_PATTERN = re.compile(
-    r"(Argumentation|Rebuttals|Clarity|Evidence|Delivery|Structure)\s*[-:]\s*(NA|\d{1,3})",
+    r"(Argumentation|Rebuttals|Clarity|Evidence|Delivery|Structure)\s*[-:–—]\s*(NA|N/A|\d{1,3})",
     re.IGNORECASE,
 )
 
@@ -113,13 +119,16 @@ def _parse_scores(text: str) -> tuple[str, SegmentScores]:
 
         for m in matches:
             field = m.group(1).lower()
-            value = m.group(2)
-            if value.upper() == "NA":
+            value = m.group(2).strip()
+            if value.upper() in ("NA", "N/A"):
                 scores_dict[field] = None
             else:
                 scores_dict[field] = max(0, min(100, int(value)))
+
+        logger.info("Parsed scores: %s", scores_dict)
     else:
         feedback = text.strip()
+        logger.warning("No scores found in Gemini response. Last 200 chars: %s", text[-200:])
 
     return feedback, SegmentScores(**scores_dict)
 
@@ -128,16 +137,22 @@ def _query_rag_context(query_text: str, topic: str, n_results: int = 5) -> List[
     """Query ChromaDB for relevant context. Returns empty list on failure."""
     try:
         collection = _get_collection()
-        if collection.count() == 0:
+        doc_count = collection.count()
+        logger.info("ChromaDB collection has %d documents", doc_count)
+        if doc_count == 0:
+            logger.warning("ChromaDB is empty — no RAG context available")
             return []
 
+        query = f"{topic}: {query_text[:500]}"
         results = collection.query(
-            query_texts=[f"{topic}: {query_text}"],
-            n_results=min(n_results, 20),
+            query_texts=[query],
+            n_results=min(n_results, doc_count),
         )
 
         if results and results["documents"]:
-            return results["documents"][0]
+            docs = results["documents"][0]
+            logger.info("RAG returned %d context documents", len(docs))
+            return docs
     except Exception as exc:
         logger.error("RAG context query error: %s", exc)
 
@@ -180,18 +195,25 @@ async def review_segment(req: SegmentReviewRequest):
         metadata_lines.append(f"Detected emotions: {emotion_str}")
 
     # Build context block from RAG
-    context_block = ""
+    context_block = "No additional context available."
     if rag_context:
-        context_items = "\n".join(f"- {doc}" for doc in rag_context)
-        context_block = f"\n\nRelevant context:\n{context_items}"
+        context_items = "\n".join(f"  {i+1}. {doc}" for i, doc in enumerate(rag_context))
+        context_block = (
+            f"The following evidence/facts were retrieved from our knowledge base and are "
+            f"relevant to this debate topic. Reference these when evaluating the user's use "
+            f"of evidence and the strength of their arguments:\n{context_items}"
+        )
 
     prompt = f"""{SYSTEM_PROMPT}
 
 Metadata:
 {chr(10).join(metadata_lines)}
 
+Context (from knowledge base):
+{context_block}
+
 User's speech segment:
-\"\"\"{req.segment_text}\"\"\"{context_block}"""
+\"\"\"{req.segment_text}\"\"\""""
 
     try:
         response = client.models.generate_content(
