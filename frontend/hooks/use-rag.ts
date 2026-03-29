@@ -40,13 +40,5 @@ export function useRAG() {
     }
   }, [])
 
-  const seed = useCallback(async () => {
-    try {
-      await fetch(`${BACKEND_URL}/api/rag/seed`, { method: "POST" })
-    } catch {
-      // ignore
-    }
-  }, [])
-
-  return { results, isSearching, error, search, seed }
+  return { results, isSearching, error, search }
 }

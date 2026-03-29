@@ -48,11 +48,14 @@ async def transcribe_ws(websocket: WebSocket):
     entire file to the REST API, returning the growing transcript
     as interim text. On stop, the full text is sent as final.
     """
+    print("asdfasdf")
     await websocket.accept()
 
     if not settings.ELEVENLABS_API_KEY:
         await websocket.send_text(
-            json.dumps({"type": "error", "message": "ELEVENLABS_API_KEY is not configured"})
+            json.dumps(
+                {"type": "error", "message": "ELEVENLABS_API_KEY is not configured"}
+            )
         )
         await websocket.close(code=1011)
         return
@@ -75,7 +78,13 @@ async def transcribe_ws(websocket: WebSocket):
                     text = await _transcribe_audio(bytes(audio_buffer))
                     if text and text.strip():
                         await websocket.send_text(
-                            json.dumps({"type": "transcript", "text": text.strip(), "is_final": False})
+                            json.dumps(
+                                {
+                                    "type": "transcript",
+                                    "text": text.strip(),
+                                    "is_final": False,
+                                }
+                            )
                         )
                 continue
 
@@ -89,7 +98,13 @@ async def transcribe_ws(websocket: WebSocket):
                     text = await _transcribe_audio(bytes(audio_buffer))
                     if text and text.strip():
                         await websocket.send_text(
-                            json.dumps({"type": "transcript", "text": text.strip(), "is_final": False})
+                            json.dumps(
+                                {
+                                    "type": "transcript",
+                                    "text": text.strip(),
+                                    "is_final": False,
+                                }
+                            )
                         )
 
             elif "text" in message:
@@ -104,7 +119,13 @@ async def transcribe_ws(websocket: WebSocket):
                         text = await _transcribe_audio(bytes(audio_buffer))
                         if text and text.strip():
                             await websocket.send_text(
-                                json.dumps({"type": "transcript", "text": text.strip(), "is_final": True})
+                                json.dumps(
+                                    {
+                                        "type": "transcript",
+                                        "text": text.strip(),
+                                        "is_final": True,
+                                    }
+                                )
                             )
                     running = False
 

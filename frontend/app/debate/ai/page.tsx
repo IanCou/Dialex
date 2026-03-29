@@ -133,7 +133,6 @@ export default function AIDebatePage() {
     results: ragResults,
     isSearching: ragSearching,
     search: ragSearch,
-    seed: ragSeed,
   } = useRAG()
 
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
@@ -456,8 +455,7 @@ export default function AIDebatePage() {
     setCurrentRoundIndex(0)
     setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
     setTranscript([])
-    ragSeed()
-  }, [ragSeed])
+  }, [])
 
   const handleEndDebate = useCallback(() => {
     stopRecording()
