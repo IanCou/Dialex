@@ -18,6 +18,8 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
+  Brain,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -56,6 +58,9 @@ interface GeminiSummary {
   strengths: string[]
   improvements: string[]
   score: number
+  logical_fallacies?: string[]
+  reasoning_breakdown?: string
+  source?: string
 }
 
 function formatTime(seconds: number) {
@@ -95,8 +100,10 @@ function ScoreRing({ value, label, color }: { value: number; label: string; colo
 export default function DebateResultsPage() {
   const router = useRouter()
   const [results, setResults] = useState<DebateResults | null>(null)
-  const [summary, setSummary] = useState<GeminiSummary | null>(null)
-  const [isSummarizing, setIsSummarizing] = useState(false)
+  const [geminiSummary, setGeminiSummary] = useState<GeminiSummary | null>(null)
+  const [k2Summary, setK2Summary] = useState<GeminiSummary | null>(null)
+  const [isGeminiLoading, setIsGeminiLoading] = useState(false)
+  const [isK2Loading, setIsK2Loading] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [eloChange, setEloChange] = useState<number | null>(null)
   const [eloAfter, setEloAfter] = useState<number | null>(null)
@@ -110,32 +117,42 @@ export default function DebateResultsPage() {
         const parsed = JSON.parse(raw) as DebateResults
         setResults(parsed)
 
-        // Fetch Gemini-powered post-debate summary
-        setIsSummarizing(true)
+        const body = JSON.stringify({
+          transcript: parsed.transcript.map((e) => ({
+            speaker: e.speaker,
+            text: e.text,
+            timestamp: e.timestamp,
+          })),
+          topic: parsed.topic,
+          user_side: parsed.side,
+          difficulty: parsed.difficulty,
+          duration_seconds: parsed.durationSeconds,
+          wpm: parsed.wordsPerMinute || null,
+        })
+
+        // Fetch Gemini summary
+        setIsGeminiLoading(true)
         fetch(`${BACKEND_URL}/api/debate/summarize`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            transcript: parsed.transcript.map((e) => ({
-              speaker: e.speaker,
-              text: e.text,
-              timestamp: e.timestamp,
-            })),
-            topic: parsed.topic,
-            user_side: parsed.side,
-            difficulty: parsed.difficulty,
-            duration_seconds: parsed.durationSeconds,
-            wpm: parsed.wordsPerMinute || null,
-          }),
+          body: JSON.stringify({ ...JSON.parse(body), force_provider: "gemini" }),
         })
           .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data) setSummary(data as GeminiSummary)
-          })
-          .catch(() => {
-            // Summary is non-critical
-          })
-          .finally(() => setIsSummarizing(false))
+          .then((data) => { if (data) setGeminiSummary(data as GeminiSummary) })
+          .catch(() => {})
+          .finally(() => setIsGeminiLoading(false))
+
+        // Fetch K2 summary
+        setIsK2Loading(true)
+        fetch(`${BACKEND_URL}/api/debate/summarize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(body), force_provider: "k2" }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => { if (data) setK2Summary(data as GeminiSummary) })
+          .catch(() => {})
+          .finally(() => setIsK2Loading(false))
       }
     } catch {
       // malformed data — just show empty
@@ -143,9 +160,14 @@ export default function DebateResultsPage() {
   }, [])
 
   // Save debate to backend once summary is available (or if it fails)
+  // Use first available summary for saving
+  const summary = geminiSummary || k2Summary
+  const isSummarizing = isGeminiLoading && isK2Loading
+
   useEffect(() => {
     if (hasSaved || !results || isSummarizing) return
-    // Wait until summarizing is done (summary may be null if it failed)
+    // Wait until at least one summary is done
+    if (isGeminiLoading && isK2Loading) return
     const userStr = localStorage.getItem("user")
     if (!userStr) return
 
@@ -174,14 +196,13 @@ export default function DebateResultsPage() {
           if (data) {
             setEloChange(data.elo_change)
             setEloAfter(data.elo_after)
-            // Update localStorage with new user data
             const updatedUser = { ...user, elo: data.elo_after, wins: data.user.wins, losses: data.user.losses, debate_history: data.user.debate_history }
             localStorage.setItem("user", JSON.stringify(updatedUser))
           }
         })
         .catch(() => { /* non-critical */ })
     } catch { /* ignore */ }
-  }, [results, summary, isSummarizing, hasSaved])
+  }, [results, geminiSummary, k2Summary, isGeminiLoading, isK2Loading, hasSaved])
 
   if (!mounted) return null
 
@@ -307,54 +328,126 @@ export default function DebateResultsPage() {
         </Card>
       </div>
 
-      {/* AI Summary (Gemini-powered) */}
-      <Card className="mb-6 border-border bg-card">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="size-5 text-accent" />
-            AI Debate Analysis
-            {isSummarizing && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {isSummarizing ? (
-            <div className="flex items-center gap-3 py-4">
-              <Loader2 className="size-5 animate-spin text-accent" />
-              <p className="text-sm text-muted-foreground">Analyzing your debate performance...</p>
-            </div>
-          ) : summary ? (
-            <div className="space-y-4">
-              <p className="text-sm leading-relaxed">{summary.overall_assessment}</p>
-              {summary.strengths.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-[oklch(0.7_0.18_160)]">Strengths</div>
-                  {summary.strengths.map((s, i) => (
-                    <div key={i} className="flex items-start gap-2 rounded-lg bg-[oklch(0.7_0.18_160/0.08)] p-3">
-                      <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-[oklch(0.7_0.18_160)]" />
-                      <span className="text-sm">{s}</span>
-                    </div>
-                  ))}
+      {/* Dual Summary: Gemini + K2 Side by Side */}
+      <div className="mb-6 grid gap-6 lg:grid-cols-2">
+        {/* Gemini Summary */}
+        <Card className="border-border bg-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Sparkles className="size-5 text-accent" />
+              Gemini Analysis
+              {isGeminiLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+              <Badge variant="outline" className="ml-auto text-xs">
+                Google Gemini
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {isGeminiLoading ? (
+              <div className="flex items-center gap-3 py-4">
+                <Loader2 className="size-5 animate-spin text-accent" />
+                <p className="text-sm text-muted-foreground">Analyzing with Gemini...</p>
+              </div>
+            ) : geminiSummary ? (
+              <div className="space-y-4">
+                <p className="text-sm leading-relaxed">{geminiSummary.overall_assessment}</p>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Score:</span>
+                  <span className="text-lg font-bold">{geminiSummary.score}/100</span>
                 </div>
-              )}
-              {summary.improvements.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-sm font-medium text-accent">Areas for Improvement</div>
-                  {summary.improvements.map((s, i) => (
-                    <div key={i} className="flex items-start gap-2 rounded-lg bg-accent/5 p-3">
-                      <AlertCircle className="size-4 shrink-0 mt-0.5 text-accent" />
-                      <span className="text-sm">{s}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Unable to generate AI analysis. Check your backend connection.</p>
-          )}
-        </CardContent>
-      </Card>
+                {geminiSummary.strengths.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium text-[oklch(0.7_0.18_160)]">Strengths</div>
+                    {geminiSummary.strengths.map((s, i) => (
+                      <div key={i} className="flex items-start gap-2 rounded-lg bg-[oklch(0.7_0.18_160/0.08)] p-3">
+                        <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-[oklch(0.7_0.18_160)]" />
+                        <span className="text-sm">{s}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {geminiSummary.improvements.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium text-accent">Areas for Improvement</div>
+                    {geminiSummary.improvements.map((s, i) => (
+                      <div key={i} className="flex items-start gap-2 rounded-lg bg-accent/5 p-3">
+                        <AlertCircle className="size-4 shrink-0 mt-0.5 text-accent" />
+                        <span className="text-sm">{s}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">Unable to generate Gemini analysis.</p>
+            )}
+          </CardContent>
+        </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+        {/* K2 Think V2 Summary */}
+        <Card className="border-border bg-card">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Brain className="size-5 text-[oklch(0.75_0.15_280)]" />
+              K2 Think V2 Analysis
+              {isK2Loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+              <Badge variant="outline" className="ml-auto text-xs border-[oklch(0.75_0.15_280)] text-[oklch(0.75_0.15_280)]">
+                MBZUAI IFM
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {isK2Loading ? (
+              <div className="flex items-center gap-3 py-4">
+                <Loader2 className="size-5 animate-spin text-[oklch(0.75_0.15_280)]" />
+                <p className="text-sm text-muted-foreground">Analyzing with K2 Think V2...</p>
+              </div>
+            ) : k2Summary ? (
+              <div className="space-y-4">
+                <p className="text-sm leading-relaxed">{k2Summary.overall_assessment}</p>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Score:</span>
+                  <span className="text-lg font-bold">{k2Summary.score}/100</span>
+                </div>
+                {/* Logical Fallacies */}
+                {k2Summary.logical_fallacies && k2Summary.logical_fallacies.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium text-[oklch(0.75_0.15_45)]">Logical Fallacies Detected</div>
+                    {k2Summary.logical_fallacies.map((f, i) => (
+                      <div key={i} className="flex items-start gap-2 rounded-lg bg-[oklch(0.75_0.15_45/0.08)] p-3">
+                        <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[oklch(0.75_0.15_45)]" />
+                        <span className="text-sm">{f}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {/* Reasoning Breakdown */}
+                {k2Summary.reasoning_breakdown && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium text-[oklch(0.75_0.15_280)]">Reasoning Breakdown</div>
+                    <p className="text-sm leading-relaxed whitespace-pre-line rounded-lg bg-[oklch(0.75_0.15_280/0.05)] p-3">{k2Summary.reasoning_breakdown}</p>
+                  </div>
+                )}
+                {k2Summary.strengths.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-sm font-medium text-[oklch(0.7_0.18_160)]">Strengths</div>
+                    {k2Summary.strengths.map((s, i) => (
+                      <div key={i} className="flex items-start gap-2 rounded-lg bg-[oklch(0.7_0.18_160/0.08)] p-3">
+                        <CheckCircle2 className="size-4 shrink-0 mt-0.5 text-[oklch(0.7_0.18_160)]" />
+                        <span className="text-sm">{s}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">K2 Think V2 analysis unavailable. Check your K2 API key.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2 mb-6">
         {/* Voice Analytics */}
         <Card className="border-border bg-card">
           <CardHeader>
@@ -377,7 +470,6 @@ export default function DebateResultsPage() {
                   {results.wordsPerMinute} WPM
                 </span>
               </div>
-              {/* Pace bar with target zone */}
               <div className="relative h-3 w-full overflow-hidden rounded-full bg-secondary">
                 <div
                   className="absolute h-full bg-[oklch(0.7_0.18_160/0.2)]"
@@ -458,8 +550,6 @@ export default function DebateResultsPage() {
           </CardContent>
         </Card>
       </div>
-
-      {/* Improvement Tips (based on real data) */}
       {summary && (summary.strengths.length > 0 || summary.improvements.length > 0) && (
         <Card className="mt-6 border-border bg-card">
           <CardHeader>

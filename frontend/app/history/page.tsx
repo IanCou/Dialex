@@ -94,7 +94,15 @@ export default function HistoryPage() {
   const totalTimeStr = totalMins >= 60 ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m` : `${totalMins}m`
 
   const renderDebateCard = (debate: DebateEntry) => (
-    <Card key={debate.id} className="border-border bg-card transition-colors hover:bg-card/80">
+    <Link
+      key={debate.id}
+      href={`/history/${debate.id}`}
+      onClick={() => {
+        localStorage.setItem(`dialex_history_${debate.id}`, JSON.stringify(debate))
+      }}
+      className="block"
+    >
+    <Card className="border-border bg-card transition-colors hover:bg-card/80 cursor-pointer">
       <CardContent className="p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           {/* Result Icon */}
@@ -148,6 +156,7 @@ export default function HistoryPage() {
         </div>
       </CardContent>
     </Card>
+    </Link>
   )
 
   return (

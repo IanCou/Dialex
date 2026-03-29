@@ -53,6 +53,7 @@ const topics = [
   "Social media does more harm than good to society",
   "Space exploration should be prioritized over solving Earth problems",
   "Cryptocurrencies should replace traditional currencies",
+  "The Concept of Love: Biological Imperative or Higher Connection?",
 ]
 
 const difficulties = [

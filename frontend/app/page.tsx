@@ -298,16 +298,44 @@ export default function LandingPage() {
       
       {/* Footer */}
       <footer className="border-t border-border py-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
-              <Mic className="size-5 text-primary-foreground" />
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col items-center gap-6">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
+                <Mic className="size-5 text-primary-foreground" />
+              </div>
+              <span className="font-semibold">Dialex</span>
             </div>
-            <span className="font-semibold">DebateArena</span>
+            
+            {/* Powered By Sponsors */}
+            <div className="text-center">
+              <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                Powered By
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+                {[
+                  "MongoDB",
+                  "Google Gemini",
+                  "ElevenLabs",
+                  "MBZUAI IFM (K2)",
+                  "Polymarket",
+                  "Hume AI",
+                  "Lava",
+                ].map((sponsor) => (
+                  <span
+                    key={sponsor}
+                    className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {sponsor}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+              Built for YHack 2026 — Master the art of debate with AI.
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            Built for debaters, by debaters.
-          </p>
         </div>
       </footer>
     </div>
