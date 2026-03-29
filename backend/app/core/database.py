@@ -10,9 +10,10 @@ async def connect_db():
     client = AsyncIOMotorClient(settings.MONGODB_URL)
     # Import document models here to avoid circular imports
     from app.models.user import User
+    from app.models.debate_result import DebateResult
     await init_beanie(
         database=client[settings.MONGODB_DB_NAME],
-        document_models=[User],
+        document_models=[User, DebateResult],
     )
 
 

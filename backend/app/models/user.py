@@ -10,6 +10,9 @@ class User(Document):
     email: Indexed(EmailStr, unique=True)
     hashed_password: str
     elo: int = 1200
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 

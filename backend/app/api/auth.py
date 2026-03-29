@@ -23,6 +23,9 @@ async def register(data: UserCreate):
         name=user.name,
         email=user.email,
         elo=user.elo,
+        wins=user.wins,
+        losses=user.losses,
+        draws=user.draws,
         created_at=user.created_at,
     )
 
@@ -41,5 +44,8 @@ async def login(data: UserLogin):
         name=user.name,
         email=user.email,
         elo=user.elo,
+        wins=user.wins,
+        losses=user.losses,
+        draws=user.draws,
         created_at=user.created_at,
     )

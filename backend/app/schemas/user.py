@@ -20,6 +20,9 @@ class UserResponse(BaseModel):
     name: str
     email: EmailStr
     elo: int
+    wins: int
+    losses: int
+    draws: int
     created_at: datetime
 
 

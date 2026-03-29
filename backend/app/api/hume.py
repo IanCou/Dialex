@@ -50,11 +50,15 @@ async def analyze_prosody(
         wav_fd, wav_path = tempfile.mkstemp(suffix=".wav")
         os.close(wav_fd)
 
-        proc = subprocess.run(
-            ["ffmpeg", "-y", "-i", webm_path, "-ar", "16000", "-ac", "1", wav_path],
-            capture_output=True,
-            timeout=10,
-        )
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-y", "-i", webm_path, "-ar", "16000", "-ac", "1", wav_path],
+                capture_output=True,
+                timeout=10,
+            )
+        except FileNotFoundError:
+            logger.error("ffmpeg not found — install ffmpeg for Hume prosody analysis")
+            raise HTTPException(status_code=501, detail="ffmpeg is not installed on the server")
         if proc.returncode != 0:
             logger.error("ffmpeg conversion failed: %s", proc.stderr.decode()[:300])
             raise HTTPException(status_code=400, detail="Audio conversion failed")

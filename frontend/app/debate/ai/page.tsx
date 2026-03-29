@@ -438,18 +438,22 @@ export default function AIDebatePage() {
     if (isSpeaking || !currentRound || currentRound.type !== "user") return
     setIsSpeaking(true)
 
-    // Get mic stream for Hume
+    // Get a single mic stream shared between Hume and transcription
+    let stream: MediaStream
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       })
       micStreamRef.current = stream
       humeStartCapture(stream)
     } catch {
-      // Hume capture failed, continue without it
+      // Mic access failed entirely
+      setIsSpeaking(false)
+      return
     }
 
-    await startRecording()
+    // Pass the existing stream so transcription doesn't open a second mic
+    await startRecording(stream)
   }, [isSpeaking, currentRound, startRecording, humeStartCapture])
 
   const handleStopSpeaking = useCallback(() => {
@@ -458,10 +462,16 @@ export default function AIDebatePage() {
     stopRecording()
     humeStopCapture()
 
-    // Stop mic stream for Hume
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop())
-      micStreamRef.current = null
+    // Delay stopping mic tracks so the MediaRecorder can flush its final
+    // audio chunk (ondataavailable + onstop fire asynchronously after
+    // recorder.stop()).  Without this the stream is torn down before the
+    // last data event is emitted.
+    const stream = micStreamRef.current
+    micStreamRef.current = null
+    if (stream) {
+      setTimeout(() => {
+        stream.getTracks().forEach((t) => t.stop())
+      }, 500)
     }
   }, [isSpeaking, stopRecording, humeStopCapture])
 
