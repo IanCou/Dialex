@@ -82,7 +82,8 @@ export function VideoFeed({ isActive, onAnalysis, className, compact = false }: 
       }
 
       // Initialize WebSocket connected to the /stream endpoint
-      const socket = new WebSocket('ws://localhost:8000/stream')
+      const wsBase = process.env.NEXT_PUBLIC_BACKEND_WS_URL ?? "ws://localhost:8000"
+      const socket = new WebSocket(`${wsBase}/stream`)
       socketRef.current = socket
 
       const mediaRecorder = new MediaRecorder(stream, {

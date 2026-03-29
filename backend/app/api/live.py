@@ -572,49 +572,7 @@ async def finish_debate(room: Room):
 
     debate_id = str(uuid.uuid4())
 
-    # Save to both users' history
-    for player, result, elo_change, opponent in [
-        (p1, p1_result, p1_elo_change, p2),
-        (p2, p2_result, p2_elo_change, p1),
-    ]:
-        try:
-            user = await User.find_by_id(player.user_id)
-            if not user:
-                user = await User.find_one(email=player.user_email)
-            if user:
-                elo_before = user.elo
-                if room.mode == "ranked":
-                    user.elo = max(0, user.elo + elo_change)
-                    if result == "win":
-                        user.wins += 1
-                    elif result == "loss":
-                        user.losses += 1
-
-                history_entry = {
-                    "id": debate_id,
-                    "topic": room.topic,
-                    "side": player.side,
-                    "difficulty": "pvp",
-                    "opponent": opponent.user_name,
-                    "opponent_elo": opponent.user_elo,
-                    "score": player.total_score,
-                    "opponent_score": opponent.total_score,
-                    "elo_before": elo_before,
-                    "elo_after": user.elo,
-                    "elo_change": elo_change,
-                    "result": result,
-                    "mode": room.mode,
-                    "duration_seconds": sum(
-                        r["duration_seconds"] for r in room.rounds
-                    ),
-                    "date": datetime.utcnow().isoformat(),
-                    "type": "pvp",
-                }
-                user.debate_history.insert(0, history_entry)
-                await user.save()
-        except Exception as exc:
-            logger.error("Failed to save PvP history for %s: %s", player.user_email, exc)
-
+    # Send results to players immediately so ELO updates appear instantly
     for player, result, elo_change in [
         (p1, p1_result, p1_elo_change),
         (p2, p2_result, p2_elo_change),
@@ -631,6 +589,52 @@ async def finish_debate(room: Room):
             "elo_change": elo_change,
             "mode": room.mode,
         })
+
+    # Persist to database in the background (non-blocking)
+    async def _save_history():
+        for player, result, elo_change, opponent in [
+            (p1, p1_result, p1_elo_change, p2),
+            (p2, p2_result, p2_elo_change, p1),
+        ]:
+            try:
+                user = await User.find_by_id(player.user_id)
+                if not user:
+                    user = await User.find_one(email=player.user_email)
+                if user:
+                    elo_before = user.elo
+                    if room.mode == "ranked":
+                        user.elo = max(0, user.elo + elo_change)
+                        if result == "win":
+                            user.wins += 1
+                        elif result == "loss":
+                            user.losses += 1
+
+                    history_entry = {
+                        "id": debate_id,
+                        "topic": room.topic,
+                        "side": player.side,
+                        "difficulty": "pvp",
+                        "opponent": opponent.user_name,
+                        "opponent_elo": opponent.user_elo,
+                        "score": player.total_score,
+                        "opponent_score": opponent.total_score,
+                        "elo_before": elo_before,
+                        "elo_after": user.elo,
+                        "elo_change": elo_change,
+                        "result": result,
+                        "mode": room.mode,
+                        "duration_seconds": sum(
+                            r["duration_seconds"] for r in room.rounds
+                        ),
+                        "date": datetime.utcnow().isoformat(),
+                        "type": "pvp",
+                    }
+                    user.debate_history.insert(0, history_entry)
+                    await user.save()
+            except Exception as exc:
+                logger.error("Failed to save PvP history for %s: %s", player.user_email, exc)
+
+    asyncio.create_task(_save_history())
 
     # Cleanup
     for uid in [p1.user_id, p2.user_id]:

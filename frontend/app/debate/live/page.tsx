@@ -1184,6 +1184,92 @@ export default function LiveDebatePage() {
               </div>
             )}
 
+            {/* Judge Decision Breakdown */}
+            {judgesNotes.length > 0 && (
+              <div className="mb-8 space-y-4 text-left">
+                <h3 className="flex items-center justify-center gap-2 text-lg font-semibold">
+                  <Scale className="size-5" />
+                  Judge&apos;s Decision
+                </h3>
+                {judgesNotes.map((phase) => (
+                  <div
+                    key={phase.phase}
+                    className="rounded-lg border border-border bg-secondary/50 p-4"
+                  >
+                    <div className="mb-3 text-sm font-semibold uppercase tracking-wide text-accent-foreground">
+                      {phase.phase}
+                    </div>
+                    <div className="space-y-2">
+                      {(
+                        Object.entries(phase.yourScorecard.criteria) as [
+                          string,
+                          { score: number; note: string },
+                        ][]
+                      ).map(([criterion, yours]) => {
+                        const theirs = (
+                          phase.opponentScorecard.criteria as Record<
+                            string,
+                            { score: number; note: string }
+                          >
+                        )[criterion]
+                        return (
+                          <div key={criterion}>
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-medium capitalize">
+                                {criterion}
+                              </span>
+                              <span className="tabular-nums">
+                                <span
+                                  className={cn(
+                                    "font-semibold",
+                                    yours.score > (theirs?.score ?? 0)
+                                      ? "text-[oklch(0.7_0.18_160)]"
+                                      : yours.score < (theirs?.score ?? 0)
+                                        ? "text-destructive"
+                                        : "text-muted-foreground",
+                                  )}
+                                >
+                                  {yours.score}
+                                </span>
+                                <span className="text-muted-foreground">
+                                  {" "}
+                                  vs {theirs?.score ?? 0}
+                                </span>
+                              </span>
+                            </div>
+                            <div className="mt-1 flex h-1.5 gap-0.5 overflow-hidden rounded-full">
+                              <div
+                                className="rounded-l-full bg-accent"
+                                style={{
+                                  width: `${(yours.score / 20) * 100}%`,
+                                }}
+                              />
+                              <div
+                                className="rounded-r-full bg-destructive/60"
+                                style={{
+                                  width: `${((theirs?.score ?? 0) / 20) * 100}%`,
+                                }}
+                              />
+                            </div>
+                            {yours.note && (
+                              <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                                {yours.note}
+                              </p>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                    {phase.yourScorecard.summary && (
+                      <p className="mt-3 border-t border-border pt-2 text-xs italic leading-snug text-muted-foreground">
+                        {phase.yourScorecard.summary}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             <div className="flex gap-4">
               <Button variant="outline" className="flex-1" asChild>
                 <a href="/dashboard">Back to Dashboard</a>
