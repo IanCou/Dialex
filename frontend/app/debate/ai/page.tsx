@@ -110,6 +110,9 @@ export default function AIDebatePage() {
   // Video / visual analysis
   const liveVisualRef = useRef<VisualAnalysis | null>(null)
 
+  // Ref for interim text so Hume callback can read it asynchronously
+  const interimTextRef = useRef("")
+
   // Hume prosody — pass transcript text getter for WPM calculation
   const {
     wpm: humeWpm,
@@ -117,11 +120,16 @@ export default function AIDebatePage() {
     startCapture: humeStartCapture,
     stopCapture: humeStopCapture,
   } = useHume({
-    getTranscriptText: () =>
-      transcriptRef.current
+    getTranscriptText: () => {
+      // Include both finalized transcript entries AND live interim text
+      // so WPM reflects real-time speaking pace, not just completed chunks
+      const finalized = transcriptRef.current
         .filter((e) => e.speaker === "user")
         .map((e) => e.text)
-        .join(" "),
+        .join(" ")
+      const interim = interimTextRef.current
+      return interim ? `${finalized} ${interim}` : finalized
+    },
   })
 
   // Keep a ref for the mic stream so Hume can tap into it
@@ -190,6 +198,11 @@ export default function AIDebatePage() {
       })
     },
   })
+
+  // Keep interimTextRef in sync for Hume WPM calculation
+  useEffect(() => {
+    interimTextRef.current = interimText
+  }, [interimText])
 
   // Apply Gemini feedback to the last user transcript entry
   useEffect(() => {

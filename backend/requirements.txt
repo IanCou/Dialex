@@ -5,10 +5,16 @@ uvicorn[standard]==0.32.0
 # Settings management
 pydantic==2.9.2
 pydantic-settings==2.6.0
+email-validator>=2.0.0
 
 # Database (SQLite for now, can be upgraded to PostgreSQL)
 sqlalchemy==2.0.35
 alembic==1.13.3
+
+# MongoDB (Atlas)
+motor>=3.3.0
+beanie>=1.25.0
+dnspython>=2.6.0
 
 # Python environment
 python-dotenv==1.0.1

@@ -30,7 +30,7 @@ Hume Expression Measurement prosody analysis.
 - Uses official **Hume Python SDK** (`AsyncHumeClient`, streaming WebSocket API)
 - Returns: `{ wpm: float, emotions: [{name, value, color}] }`
 - Emotions mapped: Confidence, Conviction, Calmness, Engagement
-- WPM calculated from frontend-provided word_count / duration_seconds (Hume prosody doesn't return text)
+- WPM calculated using **sliding window**: tracks delta words (new words since last 5s tick) divided by interval duration, giving real-time speaking pace instead of diluted total average
 - Auth: `HUME_API_KEY` (just the API key, not the secret key)
 
 ---
@@ -63,7 +63,7 @@ Added `HUME_API_KEY` and `HUME_SECRET_KEY` fields (both filled in).
 Hume prosody hook.
 - `startCapture(stream)` — every 5s, records a fresh 4s clip (standalone valid webm with its own header), sends to `/api/hume/analyze`
 - `stopCapture()` — clears interval, does one final analysis
-- Passes `word_count` (from transcript) and `duration_seconds` for WPM
+- WPM uses **sliding window**: tracks delta words per 5s interval for real-time speaking pace (not total words / total time)
 - Returns: `{ wpm, emotions, isAnalyzing, error, startCapture, stopCapture }`
 
 ---
