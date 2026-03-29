@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # ChromaDB
     CHROMA_PERSIST_DIR: str = "./chroma_db"
 
+    K2_API_URL: str = ""
+    K2_API_KEY: str = ""
+    LAVA_API_KEY: str = ""
+
     @property
     def allowed_origins_list(self) -> List[str]:
         return [s.strip() for s in self.ALLOWED_ORIGINS.split(",") if s.strip()]
