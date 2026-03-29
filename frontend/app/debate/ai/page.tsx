@@ -346,8 +346,6 @@ export default function AIDebatePage() {
           },
         ])
 
-        setIsGeneratingAI(false)
-
         // Step 3: Play via TTS
         const ttsResp = await fetch(`${BACKEND_URL}/api/tts/speak`, {
           method: "POST",
@@ -375,6 +373,8 @@ export default function AIDebatePage() {
             resolve()
           }
           audio.play()
+          // Hide "AI is thinking" spinner only once voice starts
+          setIsGeneratingAI(false)
         })
       } catch (err) {
         console.error("AI speech error:", err)
@@ -519,7 +519,9 @@ export default function AIDebatePage() {
       micStreamRef.current = null
     }
 
+    const debateId = Date.now().toString()
     const results = {
+      debateId,
       topic: currentTopic,
       side: userSide,
       difficulty,
@@ -528,7 +530,10 @@ export default function AIDebatePage() {
       emotions: humeEmotions,
       transcript,
     }
-    localStorage.setItem("dialex_debate_results", JSON.stringify(results))
+    // Scope per user so different accounts don't see each other's results
+    const userStr = localStorage.getItem("user")
+    const userEmail = userStr ? JSON.parse(userStr)?.email ?? "" : ""
+    localStorage.setItem(`dialex_debate_results_${userEmail}`, JSON.stringify(results))
     router.push("/debate/ai/results")
   }, [stopRecording, humeStopCapture, currentTopic, userSide, difficulty, elapsedTime, humeWpm, humeEmotions, transcript, router])
 

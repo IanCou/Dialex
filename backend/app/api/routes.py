@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api import transcribe, debate, rag, tts, hume, auth, notes, history, lava_mcp
+from app.api import transcribe, debate, rag, tts, hume, auth, notes, history, lava_mcp, review
 
 router = APIRouter()
 
@@ -12,6 +12,7 @@ router.include_router(tts.router)
 router.include_router(hume.router)
 router.include_router(notes.router)
 router.include_router(lava_mcp.router)
+router.include_router(review.router)
 
 
 @router.get("/")

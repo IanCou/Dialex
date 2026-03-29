@@ -246,7 +246,7 @@ DIFFICULTY_INSTRUCTIONS = {
 
 ROUND_INSTRUCTIONS = {
     "opening": "Deliver an opening statement establishing your position. Present your core thesis and preview your main arguments. 2-3 paragraphs.",
-    "rebuttal": "Directly address and counter the opponent's arguments from the transcript. Point out weaknesses in their reasoning and reinforce your position with new evidence. 2-3 paragraphs.",
+    "rebuttal": "You MUST directly reference and quote specific claims your opponent made in the transcript. For each point you counter, state what they said first, then explain why it is wrong. Do not make generic arguments — everything must be a response to something they actually said. 2-3 paragraphs.",
     "closing": "Deliver a powerful closing statement. Summarize why your side has won the debate, highlight unanswered points, and end with a compelling final thought. 1-2 paragraphs.",
 }
 
@@ -276,7 +276,13 @@ Difficulty level: {req.difficulty}
 Transcript so far:
 {transcript_text}
 
-Now deliver your {req.round_name} speech. Write ONLY the speech text — no stage directions, no labels, no quotation marks. Speak naturally as if you are actually debating."""
+Now deliver your {req.round_name} speech. Write ONLY the speech text — no stage directions, no labels, no quotation marks. Speak naturally as if you are actually debating.
+
+IMPORTANT STYLE RULES:
+- Do NOT use formal debate pleasantries like "esteemed adjudicators", "worthy opposition", "ladies and gentlemen", "honourable members", "Mr./Madam Speaker", or similar.
+- Get straight to the point. Start with your argument, not with greetings or formalities.
+- Use a direct, conversational debate style.
+- Use gender-neutral language throughout. Do not use "he", "she", "his", "her", "Mr.", "Mrs.", "Ms.", "gentleman", "lady" etc. Use "they/them/their" or refer to people by role (e.g. "my opponent", "the speaker")."""
 
     try:
         response = client.models.generate_content(
