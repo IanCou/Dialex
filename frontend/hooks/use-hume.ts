@@ -40,13 +40,21 @@ export function useHume(options: UseHumeOptions = {}): UseHumeReturn {
 
   const streamRef = useRef<MediaStream | null>(null)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
-  const startTimeRef = useRef<number>(0)
+  const prevWordCountRef = useRef<number>(0)
   const optionsRef = useRef(options)
   optionsRef.current = options
 
+  // Interval duration in seconds (how often we sample)
+  const ANALYSIS_INTERVAL_SEC = 5
+
   /**
-   * Record a fresh 5-second clip from the stream, then send it.
+   * Record a fresh 4-second clip from the stream, then send it.
    * Each clip is a standalone valid webm file (has its own header).
+   *
+   * WPM is calculated using a sliding window: we track how many NEW words
+   * were added to the transcript since the last analysis tick, then compute
+   * WPM = (deltaWords / intervalSeconds) * 60. This gives real-time speaking
+   * pace instead of a diluted total-words / total-time average.
    */
   const recordAndAnalyze = useCallback(
     (stream: MediaStream) => {
@@ -67,9 +75,16 @@ export function useHume(options: UseHumeOptions = {}): UseHumeReturn {
         const blob = new Blob(chunks, { type: mimeType })
         if (blob.size < 1000) return
 
-        const durationSec = (Date.now() - startTimeRef.current) / 1000
+        // Calculate delta words since last tick for accurate WPM
         const transcriptText = optionsRef.current.getTranscriptText?.() ?? ""
-        const wordCount = transcriptText.trim().split(/\s+/).filter(Boolean).length
+        const currentWordCount = transcriptText.trim().split(/\s+/).filter(Boolean).length
+        const deltaWords = currentWordCount - prevWordCountRef.current
+        prevWordCountRef.current = currentWordCount
+
+        // If no new words were spoken, skip WPM update (keep previous value)
+        // but still send audio for emotion analysis
+        const sendWordCount = deltaWords > 0 ? deltaWords : 0
+        const sendDuration = ANALYSIS_INTERVAL_SEC
 
         setIsAnalyzing(true)
         setError(null)
@@ -77,8 +92,8 @@ export function useHume(options: UseHumeOptions = {}): UseHumeReturn {
         try {
           const formData = new FormData()
           formData.append("audio", blob, "audio.webm")
-          formData.append("word_count", String(wordCount))
-          formData.append("duration_seconds", String(durationSec))
+          formData.append("word_count", String(sendWordCount))
+          formData.append("duration_seconds", String(sendDuration))
 
           const resp = await fetch(`${BACKEND_URL}/api/hume/analyze`, {
             method: "POST",
@@ -91,6 +106,7 @@ export function useHume(options: UseHumeOptions = {}): UseHumeReturn {
           }
 
           const data = await resp.json()
+          // Only update WPM if there were new words (keeps last value during silence)
           if (data.wpm > 0) setWpm(Math.round(data.wpm))
           if (data.emotions?.length > 0) setEmotions(data.emotions)
         } catch (err) {
@@ -115,7 +131,7 @@ export function useHume(options: UseHumeOptions = {}): UseHumeReturn {
   const startCapture = useCallback(
     (stream: MediaStream) => {
       streamRef.current = stream
-      startTimeRef.current = Date.now()
+      prevWordCountRef.current = 0
 
       // Record and analyze every 5 seconds
       // First analysis after 5 seconds
