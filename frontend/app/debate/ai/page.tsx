@@ -115,6 +115,8 @@ export default function AIDebatePage() {
   const [debateId] = useState(() => crypto.randomUUID())
   const videoRecorderRef = useRef<MediaRecorder | null>(null)
   const videoChunksRef = useRef<Blob[]>([])
+  const recordingStartTimeRef = useRef<number>(0) // Date.now() when recorder starts
+  const debateStartTimeRef = useRef<number>(0)     // Date.now() when debate starts
 
   // Ref for interim text so Hume callback can read it asynchronously
   const interimTextRef = useRef("")
@@ -291,6 +293,7 @@ export default function AIDebatePage() {
           }
           recorder.start(1000)
           videoRecorderRef.current = recorder
+          recordingStartTimeRef.current = Date.now()
         })
         .catch(() => {
           // Fallback to video-only if audio permission denied
@@ -304,6 +307,7 @@ export default function AIDebatePage() {
           }
           recorder.start(1000)
           videoRecorderRef.current = recorder
+          recordingStartTimeRef.current = Date.now()
         })
     } catch (err) {
       console.error("Failed to start video recorder:", err)
@@ -511,6 +515,7 @@ export default function AIDebatePage() {
   const handleStartDebate = useCallback(() => {
     setIsDebating(true)
     setElapsedTime(0)
+    debateStartTimeRef.current = Date.now()
     setCurrentRoundIndex(0)
     setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
     setTranscript([])
@@ -552,10 +557,14 @@ export default function AIDebatePage() {
               const formData = new FormData()
               formData.append("file", blob, `debate_${debateId}.webm`)
               // Send transcript alongside video so analytics has context
+              // Compute offset between debate start and recording start
+              // so timestamps are relative to the video's actual start
+              const offsetMs = debateStartTimeRef.current - recordingStartTimeRef.current
+              const offsetSec = Math.max(0, offsetMs / 1000)
               const transcriptData = transcriptRef.current.map((e) => ({
                 speaker: e.speaker,
                 text: e.text,
-                timestamp: e.timestamp,
+                timestamp: Math.round(e.timestamp + offsetSec),
               }))
               formData.append("transcript_json", JSON.stringify(transcriptData))
               try {

@@ -42,15 +42,15 @@ export function FeedbackTimeline({ items, currentTime, onItemClick }: FeedbackTi
   }
 
   return (
-    <div className="flex flex-col h-full bg-muted/30 rounded-xl border border-border shadow-inner">
-      <div className="p-4 border-b border-border flex items-center justify-between bg-card/50">
+    <div className="flex flex-col h-full max-h-[600px] lg:max-h-full overflow-hidden bg-muted/30 rounded-xl border border-border shadow-inner">
+      <div className="p-4 border-b border-border flex items-center justify-between bg-card/50 shrink-0">
         <h3 className="font-semibold text-lg">AI Feedback Timeline</h3>
         <Badge variant="outline" className="rounded-full bg-background/50">
           {items.length} Insights
         </Badge>
       </div>
 
-      <ScrollArea className="flex-1 p-4 shadow-inner">
+      <ScrollArea className="flex-1 min-h-0 p-4 shadow-inner">
         <div className="space-y-4">
           {sortedItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground gap-3">
