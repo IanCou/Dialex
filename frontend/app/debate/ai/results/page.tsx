@@ -28,6 +28,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookOpen,
+  Video,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -344,30 +345,15 @@ export default function DebateResultsPage() {
           .catch(() => {})
           .finally(() => { setIsGeminiLoading(false); cacheResults() })
 
-        // Fetch K2 summary
-        setIsK2Loading(true)
-        fetch(`${BACKEND_URL}/api/debate/summarize`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...JSON.parse(body), force_provider: "k2" }),
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data) {
-              k2Result = data as GeminiSummary
-              setK2Summary(k2Result)
-            }
-          })
-          .catch(() => {})
-          .finally(() => { setIsK2Loading(false); cacheResults() })
-
-        // Fetch argument flow (with its own cache)
-        const cachedFlow = localStorage.getItem(`dialex_flow_${debateId}`)
-        if (cachedFlow) {
-          try {
-            setArgumentFlow(JSON.parse(cachedFlow) as ArgumentFlowData)
-          } catch { /* fall through to fetch */ }
-        } else {
+        // Helper to fetch argument flow (called after K2 finishes to avoid rate-limit)
+        const fetchArgumentFlow = () => {
+          const cachedFlow = localStorage.getItem(`dialex_flow_${debateId}`)
+          if (cachedFlow) {
+            try {
+              setArgumentFlow(JSON.parse(cachedFlow) as ArgumentFlowData)
+              return
+            } catch { /* fall through to fetch */ }
+          }
           setIsFlowLoading(true)
           fetch(`${BACKEND_URL}/api/debate/argument-flow`, {
             method: "POST",
@@ -394,6 +380,28 @@ export default function DebateResultsPage() {
             .catch(() => {})
             .finally(() => setIsFlowLoading(false))
         }
+
+        // Fetch K2 summary, then start argument flow after it completes
+        // (K2 rate-limits concurrent requests)
+        setIsK2Loading(true)
+        fetch(`${BACKEND_URL}/api/debate/summarize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(body), force_provider: "k2" }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data) {
+              k2Result = data as GeminiSummary
+              setK2Summary(k2Result)
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            setIsK2Loading(false)
+            cacheResults()
+            fetchArgumentFlow()
+          })
       }
     } catch {
       // malformed data — just show empty
@@ -595,10 +603,18 @@ export default function DebateResultsPage() {
             )}
           </div>
         </div>
-        <Button onClick={() => router.push("/debate/ai")} className="shrink-0">
-          <RotateCcw className="mr-2 size-4" />
-          Debate Again
-        </Button>
+        <div className="flex items-center gap-3 shrink-0">
+          {results.debateId && (
+            <Button variant="outline" onClick={() => router.push(`/debate/${results.debateId}/review`)}>
+              <Video className="mr-2 size-4" />
+              Video Review
+            </Button>
+          )}
+          <Button onClick={() => router.push("/debate/ai")}>
+            <RotateCcw className="mr-2 size-4" />
+            Debate Again
+          </Button>
+        </div>
       </div>
 
       {/* Topic banner */}

@@ -1,13 +1,19 @@
 import json
 import logging
-from typing import List, Optional
+import os
+import shutil
+from typing import List, Literal, Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks, Request
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from google import genai
 
 from app.core.config import settings
+from app.db import debates_collection
+from app.models.debate import FeedbackItem, TranscriptChunk
+from app.services.video_analytics import run_video_analytics
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +67,12 @@ class GenerateSpeechRequest(BaseModel):
 
 class GenerateSpeechResponse(BaseModel):
     text: str
+
+
+class AnalyticsResponse(BaseModel):
+    status: Literal["pending", "processing", "complete", "error"]
+    feedback_items: List[FeedbackItem]
+    video_url: Optional[str] = None
 
 
 class SummarizeRequest(BaseModel):
@@ -528,3 +540,145 @@ async def get_argument_flow(req: ArgumentFlowRequest):
     except Exception as exc:
         logger.error("Argument flow error: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+# ── Video Analytics Endpoints ────────────────────────────────────────────────
+
+@router.post("/{debate_id}/upload-recording")
+async def upload_recording(
+    debate_id: str,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    transcript_json: Optional[str] = Form(None),
+):
+    """
+    Receives WebM recording, saves to disk, and triggers AI analytics background task.
+    Optionally accepts transcript_json to hydrate transcript_chunks for analytics.
+    """
+    if debates_collection is None:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    debate = debates_collection.find_one({"_id": debate_id})
+    update_fields: dict = {}
+
+    # Hydrate transcript_chunks from frontend if provided
+    if transcript_json:
+        try:
+            entries = json.loads(transcript_json)
+            TRANSCRIPTION_DELAY_MS = 1500
+            chunks = []
+            for entry in entries:
+                ts_ms = max(0, int(entry.get("timestamp", 0)) * 1000 - TRANSCRIPTION_DELAY_MS)
+                chunks.append({
+                    "start_ms": ts_ms,
+                    "end_ms": ts_ms + 10000,
+                    "text": entry.get("text", ""),
+                })
+            update_fields["transcript_chunks"] = chunks
+        except Exception as e:
+            logger.warning(f"Failed to parse transcript_json: {e}")
+
+    # Create recordings directory
+    recordings_dir = settings.VIDEO_STORAGE_PATH
+    os.makedirs(recordings_dir, exist_ok=True)
+
+    file_path = os.path.join(recordings_dir, f"{debate_id}.webm")
+
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    update_fields["video_url"] = file_path
+    update_fields["analytics_status"] = "processing"
+
+    if debate:
+        debates_collection.update_one({"_id": debate_id}, {"$set": update_fields})
+    else:
+        debates_collection.insert_one({
+            "_id": debate_id,
+            "user_id": "anonymous",
+            "topic": "Unknown",
+            "user_side": "for",
+            "feedback_items": [],
+            **update_fields,
+        })
+
+    background_tasks.add_task(run_video_analytics, debate_id)
+
+    return {"video_url": f"/api/debate/{debate_id}/video", "status": "processing"}
+
+
+@router.get("/{debate_id}/video")
+async def serve_video(debate_id: str, request: Request):
+    """
+    Serves the recorded debate video file with HTTP Range support
+    for proper seeking, duration detection, and audio playback.
+    """
+    video_storage = settings.VIDEO_STORAGE_PATH
+    file_path = os.path.join(video_storage, f"{debate_id}.webm")
+
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Video not found")
+
+    file_size = os.path.getsize(file_path)
+    range_header = request.headers.get("range")
+
+    if range_header:
+        # Parse Range header: "bytes=start-end"
+        range_spec = range_header.replace("bytes=", "")
+        parts = range_spec.split("-")
+        start = int(parts[0]) if parts[0] else 0
+        end = int(parts[1]) if parts[1] else file_size - 1
+        end = min(end, file_size - 1)
+        content_length = end - start + 1
+
+        def iter_file():
+            with open(file_path, "rb") as f:
+                f.seek(start)
+                remaining = content_length
+                while remaining > 0:
+                    chunk_size = min(8192, remaining)
+                    data = f.read(chunk_size)
+                    if not data:
+                        break
+                    remaining -= len(data)
+                    yield data
+
+        return StreamingResponse(
+            iter_file(),
+            status_code=206,
+            media_type="video/webm",
+            headers={
+                "Content-Range": f"bytes {start}-{end}/{file_size}",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(content_length),
+            },
+        )
+
+    # No Range header — return full file
+    return FileResponse(
+        file_path,
+        media_type="video/webm",
+        filename=f"{debate_id}.webm",
+        headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)},
+    )
+
+
+@router.get("/{debate_id}/analytics", response_model=AnalyticsResponse)
+async def get_analytics(debate_id: str):
+    """
+    Returns the current status and results of the video analytics.
+    """
+    if debates_collection is None:
+        raise HTTPException(status_code=503, detail="Database not available")
+
+    debate = debates_collection.find_one({"_id": debate_id})
+    if not debate:
+        raise HTTPException(status_code=404, detail="Debate not found")
+
+    feedback_items = [FeedbackItem(**item) for item in debate.get("feedback_items", [])]
+
+    return AnalyticsResponse(
+        status=debate.get("analytics_status", "pending"),
+        feedback_items=feedback_items,
+        video_url=f"/api/debate/{debate_id}/video" if debate.get("video_url") else None,
+    )

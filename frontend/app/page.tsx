@@ -1,12 +1,12 @@
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { 
-  Mic, 
-  Users, 
-  BarChart3, 
-  Brain, 
-  Trophy, 
+import {
+  Mic,
+  Users,
+  BarChart3,
+  Brain,
+  Trophy,
   ArrowRight,
   Sparkles,
   Video,
@@ -69,15 +69,15 @@ export default function LandingPage() {
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-1/2 left-1/2 size-[800px] -translate-x-1/2 rounded-full bg-accent/10 blur-3xl" />
         </div>
-        
+
         <nav className="relative mx-auto flex max-w-7xl items-center justify-between px-4 py-6 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2">
             <div className="flex size-10 items-center justify-center rounded-lg bg-primary">
               <Mic className="size-6 text-primary-foreground" />
             </div>
-            <span className="text-2xl font-bold tracking-tight">DebateArena</span>
+            <span className="text-2xl font-bold tracking-tight">Dialex</span>
           </div>
-          
+
           <div className="hidden items-center gap-6 md:flex">
             <Link href="#features" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
               Features
@@ -89,7 +89,7 @@ export default function LandingPage() {
               Dashboard
             </Link>
           </div>
-          
+
           <div className="flex items-center gap-3">
             <Button variant="ghost" asChild className="hidden sm:inline-flex">
               <Link href="/login">Sign in</Link>
@@ -102,7 +102,7 @@ export default function LandingPage() {
             </Button>
           </div>
         </nav>
-        
+
         <div className="relative mx-auto max-w-7xl px-4 pb-20 pt-16 sm:px-6 lg:px-8 lg:pb-28 lg:pt-24">
           <div className="grid items-center gap-12 lg:grid-cols-2 lg:gap-16">
             <div>
@@ -110,17 +110,17 @@ export default function LandingPage() {
                 <Sparkles className="size-4 text-accent" />
                 <span>Powered by Advanced AI</span>
               </div>
-              
+
               <h1 className="text-4xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
                 <span className="text-balance">Master the art of</span>
                 <br />
                 <span className="text-balance text-accent">debate.</span>
               </h1>
-              
+
               <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted-foreground">
                 Compete in live debates against AI and real opponents. Track your ranking, analyze your performance, and become a world-class debater.
               </p>
-              
+
               <div className="mt-8 flex flex-wrap gap-4">
                 <Button size="lg" asChild>
                   <Link href="/debate/ai">
@@ -136,7 +136,7 @@ export default function LandingPage() {
                 </Button>
               </div>
             </div>
-            
+
             {/* Stats Grid */}
             <div className="grid grid-cols-2 gap-4">
               {stats.map((stat) => (
@@ -151,7 +151,7 @@ export default function LandingPage() {
           </div>
         </div>
       </header>
-      
+
       {/* Features Section */}
       <section id="features" className="border-b border-border py-20 lg:py-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -163,7 +163,7 @@ export default function LandingPage() {
               Advanced AI analysis meets competitive gaming. Track every aspect of your debate performance.
             </p>
           </div>
-          
+
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((feature) => {
               const Icon = feature.icon
@@ -184,7 +184,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
-      
+
       {/* Leaderboard Preview */}
       <section id="leaderboard" className="border-b border-border py-20 lg:py-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -200,7 +200,7 @@ export default function LandingPage() {
               <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
                 Our ELO-based ranking system, inspired by Chess.com, ensures fair matchmaking and tracks your progress against debaters worldwide.
               </p>
-              
+
               <div className="mt-8 space-y-4">
                 <div className="flex items-center gap-4">
                   <div className="flex size-10 items-center justify-center rounded-full bg-secondary">
@@ -225,7 +225,7 @@ export default function LandingPage() {
                   </div>
                 </div>
               </div>
-              
+
               <Button className="mt-8" asChild>
                 <Link href="/leaderboard">
                   View Full Leaderboard
@@ -233,7 +233,7 @@ export default function LandingPage() {
                 </Link>
               </Button>
             </div>
-            
+
             {/* Mini Leaderboard */}
             <Card className="border-border bg-card/50">
               <CardContent className="p-0">
@@ -243,11 +243,10 @@ export default function LandingPage() {
                 <div className="divide-y divide-border">
                   {topDebaters.map((debater) => (
                     <div key={debater.rank} className="flex items-center gap-4 p-4">
-                      <div className={`flex size-8 items-center justify-center rounded-full font-bold ${
-                        debater.rank === 1 ? "bg-[oklch(0.8_0.15_85/0.2)] text-[oklch(0.8_0.15_85)]" :
-                        debater.rank === 2 ? "bg-[oklch(0.75_0_0/0.2)] text-[oklch(0.75_0_0)]" :
-                        "bg-[oklch(0.65_0.12_55/0.2)] text-[oklch(0.65_0.12_55)]"
-                      }`}>
+                      <div className={`flex size-8 items-center justify-center rounded-full font-bold ${debater.rank === 1 ? "bg-[oklch(0.8_0.15_85/0.2)] text-[oklch(0.8_0.15_85)]" :
+                          debater.rank === 2 ? "bg-[oklch(0.75_0_0/0.2)] text-[oklch(0.75_0_0)]" :
+                            "bg-[oklch(0.65_0.12_55/0.2)] text-[oklch(0.65_0.12_55)]"
+                        }`}>
                         {debater.rank}
                       </div>
                       <div className="flex-1">
@@ -266,7 +265,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
-      
+
       {/* CTA Section */}
       <section className="py-20 lg:py-28">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -275,7 +274,7 @@ export default function LandingPage() {
               <div className="absolute -right-20 -top-20 size-64 rounded-full bg-accent/10 blur-3xl" />
               <div className="absolute -bottom-20 -left-20 size-64 rounded-full bg-accent/5 blur-3xl" />
             </div>
-            
+
             <div className="relative text-center">
               <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
                 Ready to become a master debater?
@@ -295,7 +294,7 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
-      
+
       {/* Footer */}
       <footer className="border-t border-border py-8">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -306,7 +305,7 @@ export default function LandingPage() {
               </div>
               <span className="font-semibold">Dialex</span>
             </div>
-            
+
             {/* Powered By Sponsors */}
             <div className="text-center">
               <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">
