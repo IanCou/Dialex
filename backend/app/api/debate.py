@@ -401,3 +401,130 @@ async def summarize_debate(req: SummarizeRequest):
         logger.error("Summarize error: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
 
+
+# ── Argument Flow (K2 Think V2 / Gemini fallback) ───────────────────────────
+
+class ArgumentFlowRequest(BaseModel):
+    transcript: List[TranscriptEntry]
+    topic: str
+    user_side: str  # "for" | "against"
+
+
+class FlowNode(BaseModel):
+    speaker: str       # "user" | "ai"
+    claim: str         # 1-sentence summary
+    type: str          # "argument" | "rebuttal" | "counter" | "concession"
+
+
+class FlowThread(BaseModel):
+    topic_label: str   # short label for this argument thread
+    nodes: List[FlowNode]
+
+
+class ArgumentFlowResponse(BaseModel):
+    threads: List[FlowThread]
+    source: str = "k2"  # "k2" | "gemini"
+
+
+ARGUMENT_FLOW_PROMPT = """You are an expert debate analyst. Analyze the following debate transcript and extract the ARGUMENT FLOW — the chain of arguments, rebuttals, and counter-rebuttals.
+
+Topic: "{topic}"
+The user argued **{user_side}** the motion.
+
+Transcript:
+{transcript}
+
+Extract the argument threads. Each thread starts with an initial argument and tracks how the other side responded, and how those responses were countered.
+
+Return ONLY valid JSON with this structure (no markdown fences):
+{{
+  "threads": [
+    {{
+      "topic_label": "<short 3-5 word label for this argument thread>",
+      "nodes": [
+        {{"speaker": "user"|"ai", "claim": "<1 sentence summary of the point>", "type": "argument"|"rebuttal"|"counter"|"concession"}}
+      ]
+    }}
+  ]
+}}
+
+Rules:
+- Each thread should have 2-6 nodes showing the back-and-forth
+- "argument" = initial claim, "rebuttal" = direct response, "counter" = response to a rebuttal, "concession" = acknowledging the other side's point
+- Extract 2-5 threads covering the major argument lines
+- Keep claim summaries to one concise sentence
+- Use gender-neutral language (they/them/their)
+"""
+
+
+@router.post("/argument-flow", response_model=ArgumentFlowResponse)
+async def get_argument_flow(req: ArgumentFlowRequest):
+    """
+    Extract the argument flow structure from a debate transcript.
+    Uses K2 Think V2 for deep reasoning, falls back to Gemini.
+    """
+    transcript_text = _format_transcript(req.transcript)
+    prompt = ARGUMENT_FLOW_PROMPT.format(
+        topic=req.topic,
+        user_side=req.user_side.upper(),
+        transcript=transcript_text,
+    )
+
+    # Try K2 Think V2 first
+    if settings.K2_API_KEY:
+        try:
+            headers = {
+                "Authorization": f"Bearer {settings.K2_API_KEY}",
+                "Content-Type": "application/json",
+            }
+            payload = {
+                "model": "MBZUAI-IFM/K2-Think-v2",
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            async with httpx.AsyncClient(timeout=90.0) as client:
+                response = await client.post(
+                    settings.K2_API_URL, headers=headers, json=payload
+                )
+                response.raise_for_status()
+                raw_content = response.json()["choices"][0]["message"]["content"]
+                logger.info("K2 argument-flow raw (first 300 chars): %s", raw_content[:300])
+                raw_content = _strip_json_fences(raw_content)
+                data = json.loads(raw_content)
+                return ArgumentFlowResponse(
+                    threads=[
+                        FlowThread(
+                            topic_label=t.get("topic_label", "Thread"),
+                            nodes=[FlowNode(**n) for n in t.get("nodes", [])],
+                        )
+                        for t in data.get("threads", [])
+                    ],
+                    source="k2",
+                )
+        except Exception as exc:
+            logger.warning("K2 argument-flow failed, falling back to Gemini: %s", exc)
+
+    # Fallback: Gemini
+    try:
+        gemini_client = _get_client()
+        response = gemini_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        raw = _strip_json_fences(response.text)
+        data = json.loads(raw)
+        return ArgumentFlowResponse(
+            threads=[
+                FlowThread(
+                    topic_label=t.get("topic_label", "Thread"),
+                    nodes=[FlowNode(**n) for n in t.get("nodes", [])],
+                )
+                for t in data.get("threads", [])
+            ],
+            source="gemini",
+        )
+    except json.JSONDecodeError:
+        logger.error("Argument flow returned non-JSON: %s", response.text[:200])
+        return ArgumentFlowResponse(threads=[], source="gemini")
+    except Exception as exc:
+        logger.error("Argument flow error: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))

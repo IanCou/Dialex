@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { EmotionIndicator } from "@/components/emotion-indicator"
 import { SkillRadar } from "@/components/skill-radar"
+import { ArgumentFlow } from "@/components/argument-flow"
+import type { ArgumentFlowData } from "@/components/argument-flow"
 import { useReview } from "@/hooks/use-review"
 import type { SegmentReview } from "@/hooks/use-review"
 import {
@@ -236,6 +238,10 @@ export default function DebateResultsPage() {
   const [eloAfter, setEloAfter] = useState<number | null>(null)
   const [hasSaved, setHasSaved] = useState(false)
 
+  // Argument flow state
+  const [argumentFlow, setArgumentFlow] = useState<ArgumentFlowData | null>(null)
+  const [isFlowLoading, setIsFlowLoading] = useState(false)
+
   // Segment review state
   const [expandedSegments, setExpandedSegments] = useState<Set<number>>(new Set())
   const [showTranscript, setShowTranscript] = useState(false)
@@ -336,6 +342,40 @@ export default function DebateResultsPage() {
           })
           .catch(() => {})
           .finally(() => { setIsK2Loading(false); cacheResults() })
+
+        // Fetch argument flow (with its own cache)
+        const cachedFlow = localStorage.getItem(`dialex_flow_${debateId}`)
+        if (cachedFlow) {
+          try {
+            setArgumentFlow(JSON.parse(cachedFlow) as ArgumentFlowData)
+          } catch { /* fall through to fetch */ }
+        } else {
+          setIsFlowLoading(true)
+          fetch(`${BACKEND_URL}/api/debate/argument-flow`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              transcript: parsed.transcript.map((e) => ({
+                speaker: e.speaker,
+                text: e.text,
+                timestamp: e.timestamp,
+              })),
+              topic: parsed.topic,
+              user_side: parsed.side,
+            }),
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data) {
+                setArgumentFlow(data as ArgumentFlowData)
+                try {
+                  localStorage.setItem(`dialex_flow_${debateId}`, JSON.stringify(data))
+                } catch { /* storage full */ }
+              }
+            })
+            .catch(() => {})
+            .finally(() => setIsFlowLoading(false))
+        }
       }
     } catch {
       // malformed data — just show empty
@@ -691,6 +731,36 @@ export default function DebateResultsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* ── Argument Flow ────────────────────────────────────────────── */}
+      <Card className="mb-6 border-border bg-card">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Activity className="size-5 text-[oklch(0.65_0.15_280)]" />
+            Argument Flow
+            {isFlowLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+            {argumentFlow && (
+              <Badge variant="outline" className="ml-auto text-xs border-[oklch(0.65_0.15_280)] text-[oklch(0.65_0.15_280)]">
+                {argumentFlow.source === "k2" ? "K2 Think V2" : "Gemini"}
+              </Badge>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {isFlowLoading ? (
+            <div className="flex items-center gap-3 py-4">
+              <Loader2 className="size-5 animate-spin text-[oklch(0.65_0.15_280)]" />
+              <p className="text-sm text-muted-foreground">Building argument flow with K2 Think V2…</p>
+            </div>
+          ) : argumentFlow ? (
+            <ArgumentFlow data={argumentFlow} />
+          ) : (
+            <p className="text-sm text-muted-foreground text-center py-4">
+              Argument flow unavailable.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ── Segment-by-Segment Review ──────────────────────────────── */}
       <Card className="mb-6 border-border bg-card">
