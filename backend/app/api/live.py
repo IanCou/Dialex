@@ -676,6 +676,17 @@ async def live_arena_ws(websocket: WebSocket):
                                 "timestamp": msg.get("timestamp", 0),
                             })
 
+            # ── YIELD TURN ──
+            elif msg_type == "yield_turn":
+                if current_user_id and current_user_id in player_room_map:
+                    room = active_rooms.get(player_room_map[current_user_id])
+                    if room and room.started and not room.finished:
+                        player = room.get_self(current_user_id)
+                        current_round = room.rounds[room.current_round_index]
+                        # Only the active speaker can yield
+                        if player.role == current_round["speaker_role"]:
+                            await end_round(room, room.current_round_index)
+
             # ── FORFEIT ──
             elif msg_type == "forfeit":
                 if current_user_id:

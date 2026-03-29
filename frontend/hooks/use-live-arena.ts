@@ -310,6 +310,12 @@ export function useLiveArena(options: UseLiveArenaOptions) {
     [],
   )
 
+  const yieldTurn = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "yield_turn" }))
+    }
+  }, [])
+
   const forfeit = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: "forfeit" }))
@@ -373,6 +379,7 @@ export function useLiveArena(options: UseLiveArenaOptions) {
     acceptMatch,
     declineMatch,
     sendTranscriptUpdate,
+    yieldTurn,
     forfeit,
     reset,
   }

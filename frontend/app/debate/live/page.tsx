@@ -32,6 +32,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
+  FastForward,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -104,6 +105,7 @@ export default function LiveDebatePage() {
     acceptMatch,
     declineMatch,
     sendTranscriptUpdate,
+    yieldTurn,
     forfeit,
     reset,
   } = useLiveArena({
@@ -226,6 +228,13 @@ export default function LiveDebatePage() {
       analyze(transcriptForAnalysis)
     }
   }, [isRecording, stopRecording, humeStopCapture, analyze])
+
+  const handleYieldTurn = useCallback(() => {
+    if (isRecording) {
+      handleStopSpeaking()
+    }
+    yieldTurn()
+  }, [isRecording, handleStopSpeaking, yieldTurn])
 
   // Auto-stop recording when turn ends
   useEffect(() => {
@@ -696,7 +705,7 @@ export default function LiveDebatePage() {
                   <AudioWaveform isActive={isRecording || !isYourTurn} />
                 </div>
 
-                <div className="flex justify-center">
+                <div className="flex items-center justify-center gap-4">
                   <Button
                     size="lg"
                     className={cn(
@@ -714,6 +723,16 @@ export default function LiveDebatePage() {
                       <Mic className="size-6" />
                     )}
                   </Button>
+                  {isYourTurn && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleYieldTurn}
+                    >
+                      <FastForward className="mr-2 size-4" />
+                      Yield My Time
+                    </Button>
+                  )}
                 </div>
 
                 {/* Interim text preview */}
