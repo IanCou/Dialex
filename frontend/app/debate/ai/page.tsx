@@ -6,6 +6,7 @@ import { useTranscription } from "@/hooks/use-transcription"
 import { useDebateAI } from "@/hooks/use-debate-ai"
 import { useRAG } from "@/hooks/use-rag"
 import { useHume } from "@/hooks/use-hume"
+import { useNotes } from "@/hooks/use-notes"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -31,6 +32,9 @@ import {
   Volume2,
   Timer,
   SkipForward,
+  FileText,
+  Upload,
+  Trash2,
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -102,6 +106,8 @@ export default function AIDebatePage() {
   const [isAISpeaking, setIsAISpeaking] = useState(false)
   const [isGeneratingAI, setIsGeneratingAI] = useState(false)
   const [elapsedTime, setElapsedTime] = useState(0)
+  const [isEndingTurn, setIsEndingTurn] = useState(false)
+  const [isStartingDebate, setIsStartingDebate] = useState(false)
 
   // Audio playback for AI TTS
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -143,6 +149,29 @@ export default function AIDebatePage() {
     search: ragSearch,
     seed: ragSeed,
   } = useRAG()
+
+  // Note parser
+  const {
+    analysis: noteAnalysis,
+    isAnalyzing: notesAnalyzing,
+    error: notesError,
+    uploadedFile: notesFile,
+    previewUrl: notesPreviewUrl,
+    analyzeNotes,
+    clearNotes,
+  } = useNotes()
+
+  const handleNoteUpload = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0]
+      if (!file) return
+      if (!file.type.startsWith("image/")) return
+      if (file.size > 10 * 1024 * 1024) return
+      analyzeNotes(file, currentTopic, userSide)
+      e.target.value = ""
+    },
+    [analyzeNotes, currentTopic, userSide],
+  )
 
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
   const transcriptRef = useRef<TranscriptEntry[]>([])
@@ -438,12 +467,15 @@ export default function AIDebatePage() {
   // ── End user turn (stop mic, wait for transcript, then advance to AI) ──
 
   const handleEndTurn = useCallback(async () => {
+    if (isEndingTurn) return
+    setIsEndingTurn(true)
     handleStopSpeaking()
     // Wait for the final transcript to actually arrive before advancing
     // This prevents the AI speech from being inserted before the user's last words
     await waitForComplete()
-    advanceRound()
-  }, [handleStopSpeaking, waitForComplete, advanceRound])
+    await advanceRound()
+    setIsEndingTurn(false)
+  }, [handleStopSpeaking, waitForComplete, advanceRound, isEndingTurn])
 
   // ── Skip AI speech ──
 
@@ -464,13 +496,15 @@ export default function AIDebatePage() {
   // ── Debate lifecycle ──
 
   const handleStartDebate = useCallback(() => {
+    if (isStartingDebate) return
+    setIsStartingDebate(true)
     setIsDebating(true)
     setElapsedTime(0)
     setCurrentRoundIndex(0)
     setRoundTimeLeft(DEBATE_ROUNDS[0].duration)
     setTranscript([])
     ragSeed()
-  }, [ragSeed])
+  }, [ragSeed, isStartingDebate])
 
   const handleEndDebate = useCallback(() => {
     stopRecording()
@@ -645,9 +679,145 @@ export default function AIDebatePage() {
               </div>
             </div>
 
-            <Button size="lg" className="w-full" onClick={handleStartDebate}>
-              <Play className="mr-2 size-5" />
-              Start Debate
+            {/* Note Upload */}
+            <div className="space-y-3">
+              <label className="text-sm font-medium">Upload Prep Notes (optional)</label>
+              <div className="rounded-lg border-2 border-dashed border-border p-6 text-center hover:border-accent/50 transition-colors">
+                {notesFile ? (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <FileText className="size-4 text-accent" />
+                      <span className="text-sm">{notesFile.name}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {notesAnalyzing && <Loader2 className="size-4 animate-spin" />}
+                      <Button variant="ghost" size="sm" onClick={clearNotes}>
+                        <Trash2 className="size-3" />
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="cursor-pointer">
+                    <Upload className="mx-auto size-8 text-muted-foreground" />
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Drop an image of your handwritten notes
+                    </p>
+                    <p className="text-xs text-muted-foreground/60">PNG, JPEG, or WebP (max 10MB)</p>
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleNoteUpload}
+                    />
+                  </label>
+                )}
+              </div>
+              {notesError && (
+                <p className="text-xs text-destructive">{notesError}</p>
+              )}
+
+              {/* Note analysis results */}
+              {noteAnalysis && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">AI Analysis</span>
+                    {noteAnalysis.overall_preparedness && (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          noteAnalysis.overall_preparedness === "well_prepared" &&
+                            "border-[oklch(0.7_0.18_160)] text-[oklch(0.7_0.18_160)]",
+                          noteAnalysis.overall_preparedness === "partially_prepared" &&
+                            "border-[oklch(0.75_0.15_45)] text-[oklch(0.75_0.15_45)]",
+                          noteAnalysis.overall_preparedness === "needs_more_prep" &&
+                            "border-destructive text-destructive",
+                        )}
+                      >
+                        {noteAnalysis.overall_preparedness === "well_prepared"
+                          ? "Well Prepared"
+                          : noteAnalysis.overall_preparedness === "partially_prepared"
+                            ? "Partially Prepared"
+                            : "Needs More Prep"}
+                      </Badge>
+                    )}
+                  </div>
+
+                  {/* Coach Summary */}
+                  <div className="rounded-lg bg-accent/5 border border-accent/20 p-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Sparkles className="size-4 text-accent" />
+                      <span className="text-sm font-medium">AI Coach Assessment</span>
+                    </div>
+                    <p className="text-sm leading-relaxed">{noteAnalysis.summary}</p>
+                  </div>
+
+                  {/* Strategy Feedback Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {noteAnalysis.feedback.map((fb, i) => (
+                      <div
+                        key={i}
+                        className={cn(
+                          "rounded-lg p-3 text-xs",
+                          fb.rating === "strong" && "bg-[oklch(0.7_0.18_160/0.1)]",
+                          fb.rating === "needs_work" && "bg-[oklch(0.75_0.15_45/0.1)]",
+                          fb.rating === "missing" && "bg-destructive/10",
+                        )}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-medium capitalize">
+                            {fb.category.replace("_", " ")}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px]",
+                              fb.rating === "strong" &&
+                                "border-[oklch(0.7_0.18_160)] text-[oklch(0.7_0.18_160)]",
+                              fb.rating === "needs_work" &&
+                                "border-[oklch(0.75_0.15_45)] text-[oklch(0.75_0.15_45)]",
+                              fb.rating === "missing" &&
+                                "border-destructive text-destructive",
+                            )}
+                          >
+                            {fb.rating === "needs_work"
+                              ? "Needs Work"
+                              : fb.rating === "missing"
+                                ? "Missing"
+                                : "Strong"}
+                          </Badge>
+                        </div>
+                        <p className="text-muted-foreground">{fb.message}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Suggested Improvements */}
+                  {noteAnalysis.suggested_improvements.length > 0 && (
+                    <div className="rounded-lg border border-border p-4">
+                      <span className="text-sm font-medium">Before You Start:</span>
+                      <ul className="mt-2 space-y-1">
+                        {noteAnalysis.suggested_improvements.map((tip, i) => (
+                          <li
+                            key={i}
+                            className="flex items-start gap-2 text-xs text-muted-foreground"
+                          >
+                            <CheckCircle2 className="size-3 mt-0.5 shrink-0 text-accent" />
+                            {tip}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <Button size="lg" className="w-full" onClick={handleStartDebate} disabled={isStartingDebate}>
+              {isStartingDebate ? (
+                <><Loader2 className="mr-2 size-5 animate-spin" />Starting...</>
+              ) : (
+                <><Play className="mr-2 size-5" />Start Debate</>
+              )}
             </Button>
           </CardContent>
         </Card>
@@ -766,7 +936,7 @@ export default function AIDebatePage() {
                         isSpeaking && "bg-destructive hover:bg-destructive/90",
                       )}
                       onClick={isSpeaking ? handleStopSpeaking : handleStartSpeaking}
-                      disabled={roundTimeLeft === 0}
+                      disabled={roundTimeLeft === 0 || isEndingTurn}
                     >
                       {isSpeaking ? <MicOff className="size-5" /> : <Mic className="size-5" />}
                     </Button>
@@ -774,15 +944,19 @@ export default function AIDebatePage() {
                       variant="outline"
                       size="sm"
                       onClick={handleEndTurn}
+                      disabled={isEndingTurn}
                       title="End your turn and let AI respond"
                     >
-                      <SkipForward className="size-4 mr-1" />
-                      End Turn
+                      {isEndingTurn ? (
+                        <><Loader2 className="size-4 mr-1 animate-spin" />Processing...</>
+                      ) : (
+                        <><SkipForward className="size-4 mr-1" />End Turn</>
+                      )}
                     </Button>
                   </div>
                 )}
 
-                <Button variant="destructive" className="w-full shrink-0 h-9" onClick={handleEndDebate}>
+                <Button variant="destructive" className="w-full shrink-0 h-9" onClick={handleEndDebate} disabled={isEndingTurn}>
                   <Flag className="mr-2 size-4" />
                   End Debate
                 </Button>
@@ -1006,6 +1180,73 @@ export default function AIDebatePage() {
                 )}
               </CardContent>
             </Card>
+
+            {/* Parsed Notes Reference */}
+            {noteAnalysis && (
+              <Card className="border-border bg-card">
+                <CardHeader className="py-4">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <FileText className="size-5 text-accent" />
+                    Your Notes
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-0">
+                  {/* Argument checklist */}
+                  <div className="max-h-48 space-y-2 overflow-y-auto">
+                    {noteAnalysis.arguments.map((arg, i) => (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-border bg-secondary/30 p-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-medium leading-relaxed">
+                            {arg.claim}
+                          </p>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "shrink-0 text-[10px]",
+                              arg.strength === "strong" &&
+                                "border-[oklch(0.7_0.18_160)] text-[oklch(0.7_0.18_160)]",
+                              arg.strength === "moderate" &&
+                                "border-[oklch(0.75_0.15_45)] text-[oklch(0.75_0.15_45)]",
+                              arg.strength === "weak" &&
+                                "border-destructive text-destructive",
+                            )}
+                          >
+                            {arg.strength}
+                          </Badge>
+                        </div>
+                        {arg.supporting_evidence.length > 0 && (
+                          <ul className="mt-1.5 space-y-0.5">
+                            {arg.supporting_evidence.map((ev, j) => (
+                              <li
+                                key={j}
+                                className="text-[10px] text-muted-foreground pl-2 border-l border-border"
+                              >
+                                {ev}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Raw transcription (expandable) */}
+                  <details className="group">
+                    <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
+                      View full transcription
+                    </summary>
+                    <div className="mt-2 max-h-32 overflow-y-auto rounded-md bg-secondary/50 p-3">
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                        {noteAnalysis.transcription}
+                      </p>
+                    </div>
+                  </details>
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       )}

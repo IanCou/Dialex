@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -11,9 +11,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Menu, X, Mic, Users, LayoutDashboard, History, Trophy, Settings, LogOut } from "lucide-react"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 
 const navLinks = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -23,17 +23,48 @@ const navLinks = [
   { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
 ]
 
+function getRank(elo: number): string {
+  if (elo >= 2200) return "Master"
+  if (elo >= 1800) return "Expert"
+  if (elo >= 1400) return "Advanced"
+  if (elo >= 1000) return "Intermediate"
+  return "Beginner"
+}
+
 export function Navigation() {
   const pathname = usePathname()
+  const router = useRouter()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  
-  // Mock user data
-  const user = {
-    name: "Alex Chen",
-    email: "alex@example.com",
-    avatar: null,
-    elo: 1847,
-    rank: "Expert"
+  const [user, setUser] = useState<{ name: string; email: string; elo: number } | null>(null)
+
+  useEffect(() => {
+    const stored = localStorage.getItem("user")
+    if (stored) {
+      try { setUser(JSON.parse(stored)) } catch { /* ignore */ }
+    }
+  }, [])
+
+  function handleLogout() {
+    localStorage.removeItem("user")
+    router.push("/login")
+  }
+
+  if (!user) {
+    return (
+      <header className="sticky top-0 z-50 w-full border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
+              <Mic className="size-5 text-primary-foreground" />
+            </div>
+            <span className="text-xl font-bold tracking-tight">DebateArena</span>
+          </Link>
+          <Button asChild>
+            <Link href="/login">Sign In</Link>
+          </Button>
+        </div>
+      </header>
+    )
   }
 
   return (
@@ -76,7 +107,7 @@ export function Navigation() {
           <div className="hidden items-center gap-2 rounded-full bg-secondary px-3 py-1.5 md:flex">
             <Trophy className="size-4 text-[oklch(var(--elo-gold))]" />
             <span className="text-sm font-semibold">{user.elo}</span>
-            <span className="text-xs text-muted-foreground">{user.rank}</span>
+            <span className="text-xs text-muted-foreground">{getRank(user.elo)}</span>
           </div>
 
           {/* User Dropdown */}
@@ -84,7 +115,6 @@ export function Navigation() {
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative size-9 rounded-full">
                 <Avatar className="size-9">
-                  <AvatarImage src={user.avatar || undefined} alt={user.name} />
                   <AvatarFallback className="bg-accent text-accent-foreground">
                     {user.name.split(" ").map(n => n[0]).join("")}
                   </AvatarFallback>
@@ -94,7 +124,6 @@ export function Navigation() {
             <DropdownMenuContent align="end" className="w-56">
               <div className="flex items-center gap-3 p-2">
                 <Avatar className="size-10">
-                  <AvatarImage src={user.avatar || undefined} alt={user.name} />
                   <AvatarFallback className="bg-accent text-accent-foreground">
                     {user.name.split(" ").map(n => n[0]).join("")}
                   </AvatarFallback>
@@ -112,7 +141,7 @@ export function Navigation() {
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive focus:text-destructive">
+              <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={handleLogout}>
                 <LogOut className="mr-2 size-4" />
                 Log out
               </DropdownMenuItem>
@@ -140,7 +169,7 @@ export function Navigation() {
               <Trophy className="size-5 text-[oklch(var(--elo-gold))]" />
               <div>
                 <span className="text-lg font-bold">{user.elo}</span>
-                <span className="ml-2 text-sm text-muted-foreground">{user.rank}</span>
+                <span className="ml-2 text-sm text-muted-foreground">{getRank(user.elo)}</span>
               </div>
             </div>
             

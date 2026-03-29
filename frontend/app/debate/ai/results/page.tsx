@@ -98,6 +98,9 @@ export default function DebateResultsPage() {
   const [summary, setSummary] = useState<GeminiSummary | null>(null)
   const [isSummarizing, setIsSummarizing] = useState(false)
   const [mounted, setMounted] = useState(false)
+  const [eloChange, setEloChange] = useState<number | null>(null)
+  const [eloAfter, setEloAfter] = useState<number | null>(null)
+  const [hasSaved, setHasSaved] = useState(false)
 
   useEffect(() => {
     setMounted(true)
@@ -138,6 +141,47 @@ export default function DebateResultsPage() {
       // malformed data — just show empty
     }
   }, [])
+
+  // Save debate to backend once summary is available (or if it fails)
+  useEffect(() => {
+    if (hasSaved || !results || isSummarizing) return
+    // Wait until summarizing is done (summary may be null if it failed)
+    const userStr = localStorage.getItem("user")
+    if (!userStr) return
+
+    try {
+      const user = JSON.parse(userStr)
+      const score = summary?.score ?? (results.wordsPerMinute >= 130 && results.wordsPerMinute <= 160 ? 75 : 55)
+
+      setHasSaved(true)
+      fetch(`${BACKEND_URL}/api/history/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_email: user.email,
+          topic: results.topic,
+          side: results.side,
+          difficulty: results.difficulty,
+          score,
+          duration_seconds: results.durationSeconds,
+          strengths: summary?.strengths ?? [],
+          improvements: summary?.improvements ?? [],
+          overall_assessment: summary?.overall_assessment ?? "",
+        }),
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) {
+            setEloChange(data.elo_change)
+            setEloAfter(data.elo_after)
+            // Update localStorage with new user data
+            const updatedUser = { ...user, elo: data.elo_after, wins: data.user.wins, losses: data.user.losses, debate_history: data.user.debate_history }
+            localStorage.setItem("user", JSON.stringify(updatedUser))
+          }
+        })
+        .catch(() => { /* non-critical */ })
+    } catch { /* ignore */ }
+  }, [results, summary, isSummarizing, hasSaved])
 
   if (!mounted) return null
 
@@ -190,7 +234,22 @@ export default function DebateResultsPage() {
             Back to AI Debate
           </Button>
           <h1 className="text-3xl font-bold">Debate Results</h1>
-          <p className="mt-1 text-muted-foreground">Here&apos;s how you performed</p>
+          <div className="mt-1 flex items-center gap-3">
+            <p className="text-muted-foreground">Here&apos;s how you performed</p>
+            {eloChange !== null && (
+              <Badge variant="outline" className={cn(
+                "text-sm font-semibold",
+                eloChange >= 0
+                  ? "border-[oklch(0.7_0.18_160)] text-[oklch(0.7_0.18_160)] bg-[oklch(0.7_0.18_160/0.1)]"
+                  : "border-destructive text-destructive bg-destructive/10"
+              )}>
+                {eloChange >= 0 ? "+" : ""}{eloChange} ELO
+              </Badge>
+            )}
+            {eloAfter !== null && (
+              <span className="text-sm text-muted-foreground">Rating: {eloAfter}</span>
+            )}
+          </div>
         </div>
         <Button onClick={() => router.push("/debate/ai")} className="shrink-0">
           <RotateCcw className="mr-2 size-4" />
