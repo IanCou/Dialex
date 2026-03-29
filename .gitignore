@@ -1,1 +1,3 @@
 /backend/venv12
+/backend/chroma_db
+*.log

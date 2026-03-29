@@ -1,11 +1,13 @@
 from fastapi import APIRouter, HTTPException
-from app.models.user import User, UserCreate, UserLogin, UserResponse
+from app.models.user import User
+from app.schemas.user import UserCreate, UserLogin, UserResponse
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+
 @router.post("/register", response_model=UserResponse)
 async def register(data: UserCreate):
-    existing = await User.find_one(email=data.email)
+    existing = await User.find_one(User.email == data.email)
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
@@ -21,12 +23,16 @@ async def register(data: UserCreate):
         name=user.name,
         email=user.email,
         elo=user.elo,
+        wins=user.wins,
+        losses=user.losses,
+        draws=user.draws,
         created_at=user.created_at,
     )
 
+
 @router.post("/login", response_model=UserResponse)
 async def login(data: UserLogin):
-    user = await User.find_one(email=data.email)
+    user = await User.find_one(User.email == data.email)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
@@ -38,5 +44,8 @@ async def login(data: UserLogin):
         name=user.name,
         email=user.email,
         elo=user.elo,
+        wins=user.wins,
+        losses=user.losses,
+        draws=user.draws,
         created_at=user.created_at,
     )

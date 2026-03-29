@@ -5,6 +5,7 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from google import genai
+from google.genai import types
 
 from app.core.config import settings
 
@@ -56,10 +57,26 @@ class GenerateSpeechRequest(BaseModel):
     user_side: str  # "for" | "against"
     round_name: str  # "opening" | "rebuttal" | "closing"
     difficulty: str  # "easy" | "medium" | "hard" | "expert"
+    research_context: Optional[str] = None  # pre-debate research notes
 
 
 class GenerateSpeechResponse(BaseModel):
     text: str
+
+
+class ResearchRequest(BaseModel):
+    topic: str
+    user_side: str  # "for" | "against"
+
+
+class ResearchSource(BaseModel):
+    title: str
+    url: str
+
+
+class ResearchResponse(BaseModel):
+    research_notes: str
+    sources: List[ResearchSource]
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -209,6 +226,14 @@ async def generate_ai_speech(req: GenerateSpeechRequest):
     difficulty_instr = DIFFICULTY_INSTRUCTIONS.get(req.difficulty, DIFFICULTY_INSTRUCTIONS["medium"])
     round_instr = ROUND_INSTRUCTIONS.get(req.round_name, ROUND_INSTRUCTIONS["opening"])
 
+    research_block = ""
+    if req.research_context:
+        research_block = f"""
+Research briefing (use this to cite real data, statistics, and sources in your speech):
+{req.research_context}
+
+"""
+
     prompt = f"""You are a debate opponent in a formal parliamentary debate.
 
 Topic: "{req.topic}"
@@ -219,7 +244,7 @@ Difficulty level: {req.difficulty}
 {difficulty_instr}
 
 {round_instr}
-
+{research_block}
 Transcript so far:
 {transcript_text}
 
@@ -242,4 +267,55 @@ Now deliver your {req.round_name} speech. Write ONLY the speech text — no stag
         return GenerateSpeechResponse(text=text)
     except Exception as exc:
         logger.error("Gemini speech generation error: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/research", response_model=ResearchResponse)
+async def research_topic(req: ResearchRequest):
+    """
+    Uses Gemini with Google Search grounding to research a debate topic
+    before the debate begins. Returns structured research notes and sources.
+    """
+    client = _get_client()
+    ai_side = "AGAINST" if req.user_side == "for" else "FOR"
+
+    prompt = f"""You are preparing for a formal parliamentary debate.
+Topic: "{req.topic}"
+You will be arguing **{ai_side}** the motion.
+
+Research this topic thoroughly. Provide:
+1. 5-8 key arguments for your side with supporting evidence
+2. Relevant statistics and data points (with specifics — numbers, dates, studies)
+3. Notable expert opinions or institutional positions
+4. Recent developments or events relevant to this topic
+5. 2-3 potential counter-arguments the opponent may raise and how to rebut them
+
+Format as a structured briefing document the debater can reference during the debate."""
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                tools=[types.Tool(google_search=types.GoogleSearch())],
+            ),
+        )
+
+        research_notes = response.text.strip()
+
+        # Extract sources from grounding metadata
+        sources = []
+        candidate = response.candidates[0] if response.candidates else None
+        if candidate and candidate.grounding_metadata:
+            chunks = candidate.grounding_metadata.grounding_chunks or []
+            for chunk in chunks:
+                if chunk.web:
+                    sources.append(ResearchSource(
+                        title=chunk.web.title or "",
+                        url=chunk.web.uri or "",
+                    ))
+
+        return ResearchResponse(research_notes=research_notes, sources=sources)
+    except Exception as exc:
+        logger.error("Gemini research error: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))

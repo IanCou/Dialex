@@ -1,9 +1,23 @@
-import logging
+from motor.motor_asyncio import AsyncIOMotorClient
+from beanie import init_beanie
+from app.core.config import settings
 
-logger = logging.getLogger(__name__)
+client: AsyncIOMotorClient = None
+
 
 async def connect_db():
-    logger.info("Using local JSON-backed auth store instead of MongoDB")
+    global client
+    client = AsyncIOMotorClient(settings.MONGODB_URL)
+    # Import document models here to avoid circular imports
+    from app.models.user import User
+    from app.models.debate_result import DebateResult
+    await init_beanie(
+        database=client[settings.MONGODB_DB_NAME],
+        document_models=[User, DebateResult],
+    )
+
 
 async def close_db():
-    pass
+    global client
+    if client:
+        client.close()
