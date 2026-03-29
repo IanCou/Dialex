@@ -21,6 +21,13 @@ class Settings(BaseSettings):
     HUME_API_KEY: str = ""
     HUME_SECRET_KEY: str = ""
 
+    # K2 Think V2 (MBZUAI IFM)
+    K2_API_URL: str = "https://api.mbzuai-ifm.org/v1/chat/completions"
+    K2_API_KEY: str = ""
+
+    # Lava MCP
+    LAVA_API_KEY: str = ""
+
     # Database
     DATABASE_URL: str = "sqlite:///./dialex.db"
 

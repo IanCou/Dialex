@@ -2,6 +2,7 @@ import json
 import logging
 from typing import List, Optional
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from google import genai
@@ -62,6 +63,26 @@ class GenerateSpeechResponse(BaseModel):
     text: str
 
 
+class SummarizeRequest(BaseModel):
+    transcript: List[TranscriptEntry]
+    topic: str
+    user_side: str
+    difficulty: Optional[str] = None
+    duration_seconds: Optional[int] = None
+    wpm: Optional[float] = None
+    force_provider: Optional[str] = None  # "gemini" | "k2" — if set, use only this provider
+
+
+class SummarizeResponse(BaseModel):
+    overall_assessment: str
+    strengths: List[str]
+    improvements: List[str]
+    score: int
+    logical_fallacies: Optional[List[str]] = None
+    reasoning_breakdown: Optional[str] = None
+    source: str = "gemini"  # "gemini" | "k2"
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 def _get_client():
@@ -76,6 +97,49 @@ def _format_transcript(entries: List[TranscriptEntry]) -> str:
         label = "User" if e.speaker == "user" else "Opponent"
         lines.append(f"[{label} @ {e.timestamp}s]: {e.text}")
     return "\n".join(lines)
+
+
+def _strip_json_fences(raw: str) -> str:
+    """Extract JSON from a response that may contain thinking text, fences, or tags."""
+    import re
+    raw = raw.strip()
+    # Strip K2 Think V2 reasoning tags if present
+    raw = re.sub(r'<think>.*?</think>', '', raw, flags=re.DOTALL).strip()
+    # Strip markdown code fences
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[1]
+        if raw.endswith("```"):
+            raw = raw[: raw.rfind("```")]
+        raw = raw.strip()
+    # Find the first { and extract the balanced JSON object
+    start = raw.find('{')
+    if start == -1:
+        return raw
+    # Walk through to find the matching closing brace
+    depth = 0
+    in_string = False
+    escape = False
+    for i in range(start, len(raw)):
+        c = raw[i]
+        if escape:
+            escape = False
+            continue
+        if c == '\\' and in_string:
+            escape = True
+            continue
+        if c == '"' and not escape:
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                return raw[start:i+1]
+    # Fallback: return from first { onwards
+    return raw[start:]
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -113,13 +177,7 @@ Return ONLY valid JSON, no markdown fences."""
             model="gemini-2.5-flash",
             contents=prompt,
         )
-        raw = response.text.strip()
-        # Strip markdown code fences if present
-        if raw.startswith("```"):
-            raw = raw.split("\n", 1)[1]
-            if raw.endswith("```"):
-                raw = raw[: raw.rfind("```")]
-            raw = raw.strip()
+        raw = _strip_json_fences(response.text)
         data = json.loads(raw)
         return AnalyzeResponse(
             tips=[Tip(**t) for t in data.get("tips", [])],
@@ -168,12 +226,7 @@ Return ONLY valid JSON, no markdown fences."""
             model="gemini-2.5-flash",
             contents=prompt,
         )
-        raw = response.text.strip()
-        if raw.startswith("```"):
-            raw = raw.split("\n", 1)[1]
-            if raw.endswith("```"):
-                raw = raw[: raw.rfind("```")]
-            raw = raw.strip()
+        raw = _strip_json_fences(response.text)
         data = json.loads(raw)
         return InterventionResponse(**data)
     except json.JSONDecodeError:
@@ -243,3 +296,102 @@ Now deliver your {req.round_name} speech. Write ONLY the speech text — no stag
     except Exception as exc:
         logger.error("Gemini speech generation error: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+# ── Post-Debate Summary (K2 Think V2 / Gemini fallback) ─────────────────────
+
+SUMMARIZE_PROMPT_TEMPLATE = """You are a Master Debate Adjudicator. Analyze the following debate transcript.
+You must output JSON with these keys:
+1. "overall_assessment": A 2-3 sentence personalized assessment of the human debater's performance.
+2. "strengths": An array of 2-3 specific things the human did well.
+3. "improvements": An array of 2-3 areas for improvement.
+4. "score": An integer out of 100 based on the human's performance.
+5. "logical_fallacies": A list of string descriptions identifying exactly where the human used logical fallacies (e.g., ad hominem, strawman, appeal to authority). If none found, use an empty array.
+6. "reasoning_breakdown": A step-by-step logical deduction of why the human won or lost the debate, written as a single multi-sentence string.
+
+Topic: "{topic}"
+The user argued **{user_side}** the motion.
+
+Transcript:
+{transcript}
+
+Return ONLY valid JSON, no markdown fences."""
+
+
+@router.post("/summarize", response_model=SummarizeResponse)
+async def summarize_debate(req: SummarizeRequest):
+    """
+    Post-debate summary powered by K2 Think V2 (MBZUAI IFM).
+    Falls back to Gemini if K2 is not configured.
+    """
+    transcript_text = _format_transcript(req.transcript)
+    prompt = SUMMARIZE_PROMPT_TEMPLATE.format(
+        topic=req.topic,
+        user_side=req.user_side.upper(),
+        transcript=transcript_text,
+    )
+
+    # Try K2 Think V2 first (unless forced to gemini)
+    if settings.K2_API_KEY and req.force_provider != "gemini":
+        try:
+            headers = {
+                "Authorization": f"Bearer {settings.K2_API_KEY}",
+                "Content-Type": "application/json",
+            }
+            payload = {
+                "model": "MBZUAI-IFM/K2-Think-v2",
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                response = await client.post(
+                    settings.K2_API_URL, headers=headers, json=payload
+                )
+                response.raise_for_status()
+                raw_content = response.json()["choices"][0]["message"]["content"]
+                logger.info("K2 raw response (first 300 chars): %s", raw_content[:300])
+                raw_content = _strip_json_fences(raw_content)
+                data = json.loads(raw_content)
+                return SummarizeResponse(
+                    overall_assessment=data.get("overall_assessment", ""),
+                    strengths=data.get("strengths", []),
+                    improvements=data.get("improvements", []),
+                    score=data.get("score", 50),
+                    logical_fallacies=data.get("logical_fallacies", []),
+                    reasoning_breakdown=data.get("reasoning_breakdown"),
+                    source="k2",
+                )
+        except Exception as exc:
+            logger.warning("K2 Think V2 failed, falling back to Gemini: %s", exc)
+            if req.force_provider == "k2":
+                raise HTTPException(status_code=502, detail=f"K2 failed: {exc}")
+
+    # Fallback: Gemini (or forced gemini)
+    try:
+        gemini_client = _get_client()
+        response = gemini_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        raw = _strip_json_fences(response.text)
+        data = json.loads(raw)
+        return SummarizeResponse(
+            overall_assessment=data.get("overall_assessment", ""),
+            strengths=data.get("strengths", []),
+            improvements=data.get("improvements", []),
+            score=data.get("score", 50),
+            logical_fallacies=data.get("logical_fallacies", []),
+            reasoning_breakdown=data.get("reasoning_breakdown"),
+            source="gemini",
+        )
+    except json.JSONDecodeError:
+        logger.error("Summarize returned non-JSON: %s", response.text[:200])
+        return SummarizeResponse(
+            overall_assessment="Unable to generate summary.",
+            strengths=[],
+            improvements=[],
+            score=50,
+        )
+    except Exception as exc:
+        logger.error("Summarize error: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+

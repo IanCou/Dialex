@@ -1,6 +1,7 @@
 import logging
 from typing import List, Optional
 
+import httpx
 import chromadb
 from chromadb.config import Settings as ChromaSettings
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form
@@ -29,6 +30,42 @@ def _get_collection(name: str = "debate_evidence"):
         name=name,
         metadata={"hnsw:space": "cosine"},
     )
+
+
+# ── Polymarket Integration ───────────────────────────────────────────────────
+
+async def get_polymarket_evidence(query: str) -> Optional[str]:
+    """Hits Polymarket Gamma API to find relevant prediction markets."""
+    try:
+        url = "https://gamma-api.polymarket.com/events"
+        params = {"active": "true", "closed": "false", "limit": "3", "query": query}
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            res = await client.get(url, params=params)
+            if res.status_code != 200:
+                return None
+            data = res.json()
+            if not data or len(data) == 0:
+                return None
+
+            parts = []
+            for market in data[:2]:  # Top 2 markets
+                title = market.get("title", "Unknown")
+                tokens = market.get("tokens", [])
+                if tokens and len(tokens) > 0:
+                    yes_price = tokens[0].get("price", "N/A")
+                    parts.append(
+                        f"'{title}' — YES price: {yes_price} (i.e. {float(yes_price)*100:.0f}% implied probability)"
+                        if yes_price != "N/A"
+                        else f"'{title}'"
+                    )
+                else:
+                    parts.append(f"'{title}'")
+
+            if parts:
+                return "Live Prediction Market Data (Polymarket): " + " | ".join(parts)
+    except Exception as exc:
+        logger.debug("Polymarket fetch failed (non-critical): %s", exc)
+    return None
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -64,39 +101,48 @@ class IngestResponse(BaseModel):
 async def query_evidence(req: QueryRequest):
     """
     Query the vector database for debate evidence relevant to the query.
+    Also fetches live prediction market data from Polymarket.
     """
     collection = _get_collection()
 
-    if collection.count() == 0:
-        return QueryResponse(results=[])
-
-    query_text = req.query
-    if req.topic:
-        query_text = f"{req.topic}: {req.query}"
-
-    try:
-        results = collection.query(
-            query_texts=[query_text],
-            n_results=min(req.n_results, 20),
-        )
-    except Exception as exc:
-        logger.error("ChromaDB query error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
-
     evidence = []
-    if results and results["documents"]:
-        for i, doc in enumerate(results["documents"][0]):
-            meta = (results["metadatas"][0][i] if results["metadatas"] else {}) or {}
-            dist = results["distances"][0][i] if results["distances"] else None
-            evidence.append(
-                EvidenceResult(
-                    text=doc,
-                    source=meta.get("source"),
-                    relevance=round(1 - dist, 3) if dist is not None else None,
-                )
+
+    # 1. Standard ChromaDB search
+    if collection.count() > 0:
+        query_text = req.query
+        if req.topic:
+            query_text = f"{req.topic}: {req.query}"
+
+        try:
+            results = collection.query(
+                query_texts=[query_text],
+                n_results=min(req.n_results, 20),
             )
+        except Exception as exc:
+            logger.error("ChromaDB query error: %s", exc)
+            raise HTTPException(status_code=500, detail=str(exc))
+
+        if results and results["documents"]:
+            for i, doc in enumerate(results["documents"][0]):
+                meta = (results["metadatas"][0][i] if results["metadatas"] else {}) or {}
+                dist = results["distances"][0][i] if results["distances"] else None
+                evidence.append(
+                    EvidenceResult(
+                        text=doc,
+                        source=meta.get("source"),
+                        relevance=round(1 - dist, 3) if dist is not None else None,
+                    )
+                )
+
+    # 2. Polymarket — live prediction market data
+    poly_evidence = await get_polymarket_evidence(req.query)
+    if poly_evidence:
+        evidence.append(
+            EvidenceResult(text=poly_evidence, source="polymarket", relevance=None)
+        )
 
     return QueryResponse(results=evidence)
+
 
 
 @router.post("/ingest", response_model=IngestResponse)
