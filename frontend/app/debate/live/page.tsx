@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import { useSearchParams } from "next/navigation"
-import { useLiveArena } from "@/hooks/use-live-arena"
+import { useLiveArena, type PhaseJudgesNotes } from "@/hooks/use-live-arena"
 import { useTranscription } from "@/hooks/use-transcription"
 import { useDebateAI } from "@/hooks/use-debate-ai"
 import { useHume } from "@/hooks/use-hume"
@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
+import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { AudioWaveform } from "@/components/audio-waveform"
 import {
@@ -33,6 +34,8 @@ import {
   CheckCircle2,
   Loader2,
   FastForward,
+  Scale,
+  SendHorizonal,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -82,6 +85,7 @@ export default function LiveDebatePage() {
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
   const [opponentInterimText, setOpponentInterimText] = useState("")
   const [elapsedTime, setElapsedTime] = useState(0)
+  const [manualText, setManualText] = useState("")
   const micStreamRef = useRef<MediaStream | null>(null)
   const transcriptRef = useRef<TranscriptEntry[]>([])
   transcriptRef.current = transcript
@@ -97,6 +101,7 @@ export default function LiveDebatePage() {
     isYourTurn,
     roundTimeLeft,
     scores,
+    judgesNotes,
     debateResult,
     searchTime,
     error: arenaError,
@@ -228,6 +233,22 @@ export default function LiveDebatePage() {
       analyze(transcriptForAnalysis)
     }
   }, [isRecording, stopRecording, humeStopCapture, analyze])
+
+  const handleManualSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault()
+      const text = manualText.trim()
+      if (!text || !isYourTurn) return
+      const ts = elapsedTime
+      setTranscript((prev) => [
+        ...prev,
+        { id: prev.length + 1, speaker: "self" as const, text, timestamp: ts },
+      ])
+      sendTranscriptUpdate(text, true, ts)
+      setManualText("")
+    },
+    [manualText, isYourTurn, elapsedTime, sendTranscriptUpdate],
+  )
 
   const handleYieldTurn = useCallback(() => {
     if (isRecording) {
@@ -851,6 +872,86 @@ export default function LiveDebatePage() {
               </CardContent>
             </Card>
 
+            {/* Judges' Notes */}
+            {judgesNotes.length > 0 && (
+              <Card className="border-border bg-card">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Scale className="size-5" />
+                    Judges&apos; Notes
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {judgesNotes.map((phase) => (
+                    <div key={phase.phase}>
+                      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {phase.phase}
+                      </div>
+                      {/* Per-criterion bars */}
+                      <div className="space-y-1.5">
+                        {(
+                          Object.entries(phase.yourScorecard.criteria) as [
+                            string,
+                            { score: number; note: string },
+                          ][]
+                        ).map(([criterion, yours]) => {
+                          const theirs = (
+                            phase.opponentScorecard.criteria as Record<
+                              string,
+                              { score: number; note: string }
+                            >
+                          )[criterion]
+                          return (
+                            <div key={criterion} className="group">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="capitalize text-muted-foreground">
+                                  {criterion}
+                                </span>
+                                <span className="font-medium tabular-nums">
+                                  <span className="text-accent-foreground">
+                                    {yours.score}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    / {theirs?.score ?? 0}
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="flex h-1.5 gap-0.5">
+                                <div
+                                  className="rounded-l-full bg-accent"
+                                  style={{
+                                    width: `${(yours.score / 20) * 100}%`,
+                                  }}
+                                />
+                                <div
+                                  className="rounded-r-full bg-destructive/60"
+                                  style={{
+                                    width: `${((theirs?.score ?? 0) / 20) * 100}%`,
+                                  }}
+                                />
+                              </div>
+                              {yours.note && (
+                                <p className="mt-0.5 hidden text-[10px] leading-tight text-muted-foreground group-hover:block">
+                                  {yours.note}
+                                </p>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                      {/* Summary */}
+                      {phase.yourScorecard.summary && (
+                        <p className="mt-2 text-[11px] italic leading-snug text-muted-foreground">
+                          {phase.yourScorecard.summary}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+
             {/* Match Stats */}
             <Card className="border-border bg-card">
               <CardHeader>
@@ -953,6 +1054,28 @@ export default function LiveDebatePage() {
             )}
           </div>
         </div>
+
+        {/* Manual text input for testing */}
+        <form
+          onSubmit={handleManualSubmit}
+          className="mt-6 flex gap-2 rounded-lg border border-dashed border-border bg-card p-3"
+        >
+          <Input
+            value={manualText}
+            onChange={(e) => setManualText(e.target.value)}
+            placeholder={
+              isYourTurn
+                ? "Type your argument and press Enter..."
+                : "Waiting for your turn..."
+            }
+            disabled={!isYourTurn}
+            className="flex-1"
+          />
+          <Button type="submit" size="sm" disabled={!isYourTurn || !manualText.trim()}>
+            <SendHorizonal className="mr-2 size-4" />
+            Send
+          </Button>
+        </form>
       </div>
     )
   }

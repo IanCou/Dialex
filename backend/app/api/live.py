@@ -161,38 +161,111 @@ def _strip_json_fences(raw: str) -> str:
 
 # ── Scoring ─────────────────────────────────────────────────────────────────
 
+SCORING_CRITERIA = [
+    "reasoning",       # Logical structure and argument quality
+    "evidence",        # Use of evidence, examples, data
+    "rhetoric",        # Persuasiveness, clarity, delivery
+    "relevance",       # Staying on-topic and addressing the round's purpose
+    "engagement",      # Engaging with opponent's points (rebuttals, counters)
+]
+
+# Fallback when Gemini is unavailable or fails
+def _default_scorecard():
+    return {
+        "criteria": {c: {"score": 10, "note": ""} for c in SCORING_CRITERIA},
+        "total": 50,
+        "summary": "",
+    }
+
+
 async def score_round_with_gemini(
-    topic: str, p1_side: str, p1_text: str, p2_text: str, round_key: str
-) -> Tuple[int, int]:
-    """Score both players' speeches for a single phase via Gemini."""
+    topic: str, p1_side: str, p1_text: str, p2_text: str,
+    round_key: str, prior_transcript: str = "",
+) -> Tuple[dict, dict]:
+    """
+    Score both players via Gemini with per-criterion breakdown.
+
+    Returns (p1_scorecard, p2_scorecard) where each scorecard is:
+    {
+        "criteria": {
+            "reasoning":  {"score": 0-20, "note": "..."},
+            "evidence":   {"score": 0-20, "note": "..."},
+            "rhetoric":   {"score": 0-20, "note": "..."},
+            "relevance":  {"score": 0-20, "note": "..."},
+            "engagement": {"score": 0-20, "note": "..."},
+        },
+        "total": 0-100,
+        "summary": "1-sentence overall note",
+    }
+    """
     if not settings.GEMINI_API_KEY:
-        return (50, 50)
+        return (_default_scorecard(), _default_scorecard())
 
     from google import genai
 
     client = genai.Client(api_key=settings.GEMINI_API_KEY)
     p2_side = "AGAINST" if p1_side == "for" else "FOR"
 
-    prompt = f"""You are an expert debate adjudicator scoring a PvP debate round.
+    context_block = ""
+    if prior_transcript:
+        context_block = f"""Prior rounds transcript (for context — do NOT score this, only use it to evaluate engagement with earlier points):
+{prior_transcript}
+
+---
+"""
+
+    prompt = f"""You are an expert debate adjudicator producing judges' notes for a PvP debate.
 
 Topic: "{topic}"
-Round: {round_key}
+Phase being scored: {round_key}
 
-Player 1 (arguing {p1_side.upper()}):
+{context_block}Player 1 (arguing {p1_side.upper()}) — {round_key} speech:
 {p1_text if p1_text else "[No speech provided]"}
 
-Player 2 (arguing {p2_side}):
+Player 2 (arguing {p2_side}) — {round_key} speech:
 {p2_text if p2_text else "[No speech provided]"}
 
-Score each player's performance in this round on a scale of 0-100 based on:
-- Argument quality and logical reasoning
-- Use of evidence and examples
-- Rhetorical effectiveness
-- Relevance to the topic and round type ({round_key})
-- Engagement with opponent's points (for rebuttal/closing)
+Score EACH player on these 5 criteria (0-20 points each, 100 total):
 
-Return ONLY a JSON object: {{"player1_score": <int>, "player2_score": <int>}}
-No markdown fences."""
+1. **reasoning** — Logical structure, coherence, and argument quality.
+2. **evidence** — Use of evidence, examples, statistics, or analogies.
+3. **rhetoric** — Persuasiveness, clarity, and rhetorical effectiveness.
+4. **relevance** — Staying on-topic and fulfilling the purpose of this {round_key} round.
+5. **engagement** — Engaging with the opponent's specific points, counter-arguments, rebuttals.
+
+For each criterion provide:
+- "score": integer 0-20
+- "note": 1 concise sentence explaining the score
+
+Also provide:
+- "total": sum of the 5 scores (0-100)
+- "summary": 1 sentence overall judge's note for that player
+
+Return ONLY a JSON object with this exact structure (no markdown fences):
+{{
+  "player1": {{
+    "criteria": {{
+      "reasoning":  {{"score": <int>, "note": "<str>"}},
+      "evidence":   {{"score": <int>, "note": "<str>"}},
+      "rhetoric":   {{"score": <int>, "note": "<str>"}},
+      "relevance":  {{"score": <int>, "note": "<str>"}},
+      "engagement": {{"score": <int>, "note": "<str>"}}
+    }},
+    "total": <int>,
+    "summary": "<str>"
+  }},
+  "player2": {{
+    "criteria": {{
+      "reasoning":  {{"score": <int>, "note": "<str>"}},
+      "evidence":   {{"score": <int>, "note": "<str>"}},
+      "rhetoric":   {{"score": <int>, "note": "<str>"}},
+      "relevance":  {{"score": <int>, "note": "<str>"}},
+      "engagement": {{"score": <int>, "note": "<str>"}}
+    }},
+    "total": <int>,
+    "summary": "<str>"
+  }}
+}}"""
 
     try:
         response = client.models.generate_content(
@@ -200,13 +273,28 @@ No markdown fences."""
         )
         raw = _strip_json_fences(response.text)
         data = json.loads(raw)
-        return (
-            max(0, min(100, int(data.get("player1_score", 50)))),
-            max(0, min(100, int(data.get("player2_score", 50)))),
-        )
+
+        scorecards = []
+        for key in ["player1", "player2"]:
+            p = data.get(key, {})
+            criteria = {}
+            raw_total = 0
+            for c in SCORING_CRITERIA:
+                entry = p.get("criteria", {}).get(c, {})
+                s = max(0, min(20, int(entry.get("score", 10))))
+                raw_total += s
+                criteria[c] = {"score": s, "note": str(entry.get("note", ""))}
+            # Use our computed sum, not the LLM's (guards against math errors)
+            scorecards.append({
+                "criteria": criteria,
+                "total": raw_total,
+                "summary": str(p.get("summary", "")),
+            })
+
+        return (scorecards[0], scorecards[1])
     except Exception as exc:
         logger.error("Gemini round scoring failed: %s", exc)
-        return (50, 50)
+        return (_default_scorecard(), _default_scorecard())
 
 
 def calculate_pvp_elo(
@@ -396,23 +484,44 @@ async def end_round(room: Room, round_index: int):
         else:
             p1_text, p2_text = curr_text, prev_text
 
-        p1_score, p2_score = await score_round_with_gemini(
-            room.topic, room.player1.side, p1_text, p2_text, curr_round["round_key"]
+        # Build prior transcript context for rebuttal/closing scoring
+        prior_transcript = ""
+        if round_index > 1:
+            lines = []
+            for ri in range(round_index - 1):
+                r_info = room.rounds[ri]
+                spk = room.get_player(r_info["speaker_role"])
+                text = " ".join(
+                    e["text"] for e in spk.transcript_entries
+                    if e.get("round_index") == ri and e.get("is_final")
+                )
+                if text:
+                    label = "Player 1" if spk.role == "player1" else "Player 2"
+                    lines.append(f"[{label} — {r_info['round_name']}]: {text}")
+            prior_transcript = "\n".join(lines)
+
+        p1_card, p2_card = await score_round_with_gemini(
+            room.topic, room.player1.side, p1_text, p2_text,
+            curr_round["round_key"], prior_transcript,
         )
 
-        # Each phase worth ~33 points (3 phases = ~100 max)
-        p1_round_score = round(p1_score / 3)
-        p2_round_score = round(p2_score / 3)
+        # Each phase raw total is 0-100. Scale to ~33 so 3 phases sum to ~100.
+        p1_phase_score = round(p1_card["total"] / 3)
+        p2_phase_score = round(p2_card["total"] / 3)
 
-        room.player1.total_score += p1_round_score
-        room.player2.total_score += p2_round_score
-        room.player1.round_scores.append(p1_round_score)
-        room.player2.round_scores.append(p2_round_score)
+        room.player1.total_score += p1_phase_score
+        room.player2.total_score += p2_phase_score
+        room.player1.round_scores.append(p1_phase_score)
+        room.player2.round_scores.append(p2_phase_score)
 
         for player in [room.player1, room.player2]:
             opponent = room.get_opponent(player.user_id)
-            my_phase = p1_round_score if player.role == "player1" else p2_round_score
-            opp_phase = p2_round_score if player.role == "player1" else p1_round_score
+            if player.role == "player1":
+                my_card, opp_card = p1_card, p2_card
+                my_phase, opp_phase = p1_phase_score, p2_phase_score
+            else:
+                my_card, opp_card = p2_card, p1_card
+                my_phase, opp_phase = p2_phase_score, p1_phase_score
             await send_to_player(player, {
                 "type": "score_update",
                 "your_score": player.total_score,
@@ -420,6 +529,10 @@ async def end_round(room: Room, round_index: int):
                 "phase": curr_round["round_key"],
                 "your_phase_score": my_phase,
                 "opponent_phase_score": opp_phase,
+                "judges_notes": {
+                    "your_scorecard": my_card,
+                    "opponent_scorecard": opp_card,
+                },
             })
 
     # Advance or finish

@@ -39,6 +39,29 @@ export interface DebateResult {
   mode: "ranked" | "casual"
 }
 
+export interface CriterionScore {
+  score: number
+  note: string
+}
+
+export interface Scorecard {
+  criteria: {
+    reasoning: CriterionScore
+    evidence: CriterionScore
+    rhetoric: CriterionScore
+    relevance: CriterionScore
+    engagement: CriterionScore
+  }
+  total: number
+  summary: string
+}
+
+export interface PhaseJudgesNotes {
+  phase: "opening" | "rebuttal" | "closing"
+  yourScorecard: Scorecard
+  opponentScorecard: Scorecard
+}
+
 export interface ScoreState {
   yourScore: number
   opponentScore: number
@@ -71,6 +94,7 @@ export function useLiveArena(options: UseLiveArenaOptions) {
     yourScore: 0,
     opponentScore: 0,
   })
+  const [judgesNotes, setJudgesNotes] = useState<PhaseJudgesNotes[]>([])
   const [debateResult, setDebateResult] = useState<DebateResult | null>(null)
   const [searchTime, setSearchTime] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -158,12 +182,26 @@ export function useLiveArena(options: UseLiveArenaOptions) {
         )
         break
 
-      case "score_update":
+      case "score_update": {
         setScores({
           yourScore: msg.your_score as number,
           opponentScore: msg.opponent_score as number,
         })
+        const notes = msg.judges_notes as
+          | { your_scorecard: Scorecard; opponent_scorecard: Scorecard }
+          | undefined
+        if (notes) {
+          setJudgesNotes((prev) => [
+            ...prev,
+            {
+              phase: msg.phase as "opening" | "rebuttal" | "closing",
+              yourScorecard: notes.your_scorecard,
+              opponentScorecard: notes.opponent_scorecard,
+            },
+          ])
+        }
         break
+      }
 
       case "debate_end":
         setArenaState("finished")
@@ -333,6 +371,7 @@ export function useLiveArena(options: UseLiveArenaOptions) {
     setIsYourTurn(false)
     setRoundTimeLeft(0)
     setScores({ yourScore: 0, opponentScore: 0 })
+    setJudgesNotes([])
     setDebateResult(null)
     setSearchTime(0)
     setError(null)
@@ -370,6 +409,7 @@ export function useLiveArena(options: UseLiveArenaOptions) {
     isYourTurn,
     roundTimeLeft,
     scores,
+    judgesNotes,
     debateResult,
     searchTime,
     error,
