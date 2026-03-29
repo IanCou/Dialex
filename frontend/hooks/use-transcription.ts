@@ -2,8 +2,9 @@
 
 import { useCallback, useRef, useState } from "react"
 
-const BACKEND_WS_URL =
-  process.env.NEXT_PUBLIC_BACKEND_WS_URL ?? "ws://localhost:8000"
+import { getBackendWsUrl } from "@/lib/config"
+
+const BACKEND_WS_URL = getBackendWsUrl()
 
 interface UseTranscriptionOptions {
   /** Called each time a final transcript segment arrives. */

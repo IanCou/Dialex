@@ -18,11 +18,13 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  Video,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000"
+import { getBackendUrl } from "@/lib/config"
+
+const BACKEND_URL = getBackendUrl()
 
 interface Emotion {
   name: string
@@ -49,6 +51,7 @@ interface DebateResults {
   wordsPerMinute: number
   emotions: Emotion[]
   transcript: TranscriptEntry[]
+  debateId?: string
 }
 
 interface GeminiSummary {
@@ -192,10 +195,22 @@ export default function DebateResultsPage() {
           <h1 className="text-3xl font-bold">Debate Results</h1>
           <p className="mt-1 text-muted-foreground">Here&apos;s how you performed</p>
         </div>
-        <Button onClick={() => router.push("/debate/ai")} className="shrink-0">
-          <RotateCcw className="mr-2 size-4" />
-          Debate Again
-        </Button>
+        <div className="flex items-center gap-3 shrink-0">
+          {results.debateId && (
+            <Button
+              variant="outline"
+              className="gap-2 border-accent/40 text-accent hover:bg-accent/10 hover:border-accent transition-all hover:scale-105 shadow-sm"
+              onClick={() => router.push(`/debate/${results.debateId}/review`)}
+            >
+              <Video className="size-5" />
+              View Video Analytics
+            </Button>
+          )}
+          <Button onClick={() => router.push("/debate/ai")} className="shrink-0">
+            <RotateCcw className="mr-2 size-4" />
+            Debate Again
+          </Button>
+        </div>
       </div>
 
       {/* Topic banner */}
@@ -438,6 +453,17 @@ export default function DebateResultsPage() {
 
       {/* Bottom CTA */}
       <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+        {results.debateId && (
+          <Button
+            size="lg"
+            variant="outline"
+            className="gap-2 border-accent text-accent hover:bg-accent hover:text-accent-foreground transition-all hover:scale-105 shadow-lg shadow-accent/10"
+            onClick={() => router.push(`/debate/${results.debateId}/review`)}
+          >
+            <Video className="size-5" />
+            View Video Analytics
+          </Button>
+        )}
         <Button size="lg" onClick={() => router.push("/debate/ai")}>
           <RotateCcw className="mr-2 size-5" />
           Debate Again
