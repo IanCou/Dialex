@@ -1,1 +1,5 @@
 /backend/chroma_db
+
+# Local tooling and scratch notes
+.claude/
+progress*.md
